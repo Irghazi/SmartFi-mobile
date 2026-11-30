@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/services/audio_service.dart';
 import '../../core/theme/neo_colors.dart';
 import '../../shared/widgets/neo_app_bar.dart';
 import '../ai_advisor/screens/ai_advisor_screen.dart';
+import '../auth/providers/auth_provider.dart';
 import '../dashboard/screens/dashboard_screen.dart';
+import '../dashboard/widgets/initial_balance_dialog.dart';
+import '../onboarding/providers/onboarding_provider.dart';
+import '../onboarding/widgets/tutorial_coach_overlay.dart';
+import '../onboarding/widgets/welcome_greeting_dialog.dart';
 import '../reports/screens/reports_screen.dart';
 import '../settings/screens/settings_screen.dart';
+import '../transactions/providers/transaction_provider.dart';
 import '../transactions/screens/transactions_screen.dart';
 
 /// Indeks tab aktif di MainScreen (dipakai juga oleh deep-link Widget Beranda)
@@ -22,7 +29,9 @@ class MainScreen extends ConsumerStatefulWidget {
 }
 
 class _MainScreenState extends ConsumerState<MainScreen> {
-  final List<String> _titles = [
+  bool _isDialogOpen = false;
+
+  final List<String> _titles = const [
     'Beranda',
     'Transaksi',
     'Penasihat AI',
@@ -41,13 +50,14 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialIndex != 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ref.read(mainTabIndexProvider.notifier).state = widget.initialIndex;
-        }
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.initialIndex != 0) {
+        ref.read(mainTabIndexProvider.notifier).state = widget.initialIndex;
+      }
+      _checkOnboardingTrigger();
+      _handleOnboardingStage(ref.read(onboardingProvider));
+    });
   }
 
   void _onTabSelected(int index) {
@@ -57,51 +67,163 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     ref.read(mainTabIndexProvider.notifier).state = index;
   }
 
+  void _checkOnboardingTrigger() {
+    final user = ref.read(authStateProvider).valueOrNull;
+    final txs = ref.read(transactionsProvider).asData?.value;
+    if (user == null || txs == null) return;
+
+    ref.read(onboardingProvider.notifier).maybeStartForNewAccount(
+          uid: user.id,
+          userName: user.name,
+          transactions: txs,
+        );
+  }
+
+  void _handleOnboardingStage(OnboardingState onboarding) {
+    if (_isDialogOpen || !mounted) return;
+
+    if (onboarding.stage == OnboardingStage.welcome) {
+      _isDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          if (!mounted) return;
+          final action = await WelcomeGreetingDialog.show(
+            context,
+            userName: onboarding.userName,
+            isReplay: onboarding.isReplay,
+          );
+          if (!mounted) return;
+          final notifier = ref.read(onboardingProvider.notifier);
+          if (action == 'start') {
+            notifier.startTutorial();
+          } else {
+            await notifier.skipOnboarding();
+          }
+        } finally {
+          _isDialogOpen = false;
+        }
+      });
+    } else if (onboarding.stage == OnboardingStage.initialBalance) {
+      _isDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          if (!mounted) return;
+          await InitialBalanceDialog.show(context);
+          if (mounted) {
+            ref.read(onboardingProvider.notifier).completeInitialBalance();
+          }
+        } finally {
+          _isDialogOpen = false;
+        }
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentIndex = ref.watch(mainTabIndexProvider);
+    final keys = ref.watch(tutorialKeysProvider);
+    final onboarding = ref.watch(onboardingProvider);
 
-    return Scaffold(
-      appBar: NeoAppBar(
-        title: _titles[currentIndex],
-        onAvatarTap: () => _onTabSelected(4), // Buka Pengaturan saat avatar ditekan
-      ),
-      body: IndexedStack(
-        index: currentIndex,
-        children: _screens,
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: NeoColors.surface(context),
-          border: Border(
-            top: BorderSide(color: NeoColors.border(context), width: 4.0),
+    ref.listen(transactionsProvider, (_, __) => _checkOnboardingTrigger());
+    ref.listen(authStateProvider, (_, next) {
+      if (next.valueOrNull == null) {
+        ref.read(onboardingProvider.notifier).resetSessionCache();
+      } else {
+        _checkOnboardingTrigger();
+      }
+    });
+    ref.listen<OnboardingState>(onboardingProvider, (prev, next) {
+      if (prev?.stage != next.stage) {
+        _handleOnboardingStage(next);
+      }
+    });
+
+    return Stack(
+      children: [
+        Scaffold(
+          appBar: NeoAppBar(
+            title: _titles[currentIndex],
+            wishlistKey: keys.wishlistShortcutKey,
+            notificationKey: keys.notificationBellKey,
+            onAvatarTap: () => _onTabSelected(4),
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: NeoColors.black,
-              offset: Offset(0, -2),
-              blurRadius: 0,
+          body: IndexedStack(
+            index: currentIndex,
+            children: _screens,
+          ),
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              color: NeoColors.surface(context),
+              border: Border(
+                top: BorderSide(color: NeoColors.border(context), width: 4.0),
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: NeoColors.black,
+                  offset: Offset(0, -2),
+                  blurRadius: 0,
+                ),
+              ],
             ),
-          ],
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              _buildNavItem(currentIndex, 0, Icons.home_outlined, Icons.home, 'Beranda'),
-              _buildNavItem(currentIndex, 1, Icons.swap_horiz, Icons.swap_horiz, 'Transaksi'),
-              _buildNavItem(currentIndex, 2, Icons.smart_toy_outlined, Icons.smart_toy, 'Mentor AI'),
-              _buildNavItem(currentIndex, 3, Icons.bar_chart_outlined, Icons.bar_chart, 'Laporan'),
-              _buildNavItem(currentIndex, 4, Icons.settings_outlined, Icons.settings, 'Pengaturan'),
-            ],
+            padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  _buildNavItem(
+                    keys.navDashboardKey,
+                    currentIndex,
+                    0,
+                    Icons.home_outlined,
+                    Icons.home,
+                    'Beranda',
+                  ),
+                  _buildNavItem(
+                    keys.navTransactionsKey,
+                    currentIndex,
+                    1,
+                    Icons.swap_horiz,
+                    Icons.swap_horiz,
+                    'Transaksi',
+                  ),
+                  _buildNavItem(
+                    keys.navMentorKey,
+                    currentIndex,
+                    2,
+                    Icons.smart_toy_outlined,
+                    Icons.smart_toy,
+                    'Mentor AI',
+                  ),
+                  _buildNavItem(
+                    keys.navReportsKey,
+                    currentIndex,
+                    3,
+                    Icons.bar_chart_outlined,
+                    Icons.bar_chart,
+                    'Laporan',
+                  ),
+                  _buildNavItem(
+                    keys.navSettingsKey,
+                    currentIndex,
+                    4,
+                    Icons.settings_outlined,
+                    Icons.settings,
+                    'Pengaturan',
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+        if (onboarding.stage == OnboardingStage.tutorial)
+          const TutorialCoachOverlay(),
+      ],
     );
   }
 
   Widget _buildNavItem(
+    GlobalKey navKey,
     int currentIndex,
     int index,
     IconData icon,
@@ -113,6 +235,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
     return Expanded(
       child: GestureDetector(
+        key: navKey,
         onTap: () => _onTabSelected(index),
         behavior: HitTestBehavior.opaque,
         child: Padding(
@@ -158,4 +281,3 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     );
   }
 }
-

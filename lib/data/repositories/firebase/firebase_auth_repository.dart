@@ -1,16 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/category_model.dart';
 import '../../models/user_model.dart';
 import '../auth_repository.dart';
 
 /// Implementasi Firebase Authentication & Manajemen Pengguna Aktif
 class FirebaseAuthRepository implements AuthRepository {
+  static const String _cachedUserKey = 'smartfi_firebase_session_user';
+  static const String _explicitSignedOutKey = 'smartfi_explicit_signed_out';
+
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn();
@@ -19,6 +24,43 @@ class FirebaseAuthRepository implements AuthRepository {
   Completer<void>? _signUpGate;
 
   FirebaseAuthRepository();
+
+  Future<void> _saveCachedUser(AppUser user) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_explicitSignedOutKey, false);
+      await prefs.setString(_cachedUserKey, jsonEncode(user.toJson()));
+    } catch (_) {}
+  }
+
+  Future<AppUser?> _loadCachedUser(String expectedUid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_cachedUserKey);
+      if (raw == null || raw.isEmpty) return null;
+      final parsed = AppUser.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      return parsed.id == expectedUid ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> _wasExplicitlySignedOut() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_explicitSignedOutKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _markExplicitSignOut() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_explicitSignedOutKey, true);
+      await prefs.remove(_cachedUserKey);
+    } catch (_) {}
+  }
 
   String _mapError(Object error) {
     if (error is FirebaseAuthException) {
@@ -115,7 +157,9 @@ class FirebaseAuthRepository implements AuthRepository {
     if (user == null) {
       throw Exception('Gagal mendapatkan data akun Google.');
     }
-    return await _getOrFetchUserProfile(user);
+    final appUser = await _getOrFetchUserProfile(user);
+    await _saveCachedUser(appUser);
+    return appUser;
   }
 
   AppUser _appUserFromDoc(User firebaseUser, Map<String, dynamic> data) {
@@ -134,41 +178,94 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Stream<AppUser?> authStateChanges() {
-    return _auth.authStateChanges().asyncExpand((firebaseUser) {
-      if (firebaseUser == null) return Stream<AppUser?>.value(null);
+    return Stream<AppUser?>.multi((outer) {
+      StreamSubscription<User?>? authSub;
+      StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? profileSub;
+      bool emittedInitialSignedIn = false;
 
-      return Stream<AppUser?>.multi((controller) async {
+      void cancelProfileSub() {
+        profileSub?.cancel();
+        profileSub = null;
+      }
+
+      Future<void> emitSignedInUser(User firebaseUser) async {
+        emittedInitialSignedIn = true;
+        final cached = await _loadCachedUser(firebaseUser.uid);
+        if (!outer.isClosed && cached != null) {
+          outer.add(cached);
+        }
+
         try {
           final initial = await _getOrFetchUserProfile(firebaseUser);
-          if (!controller.isClosed) controller.add(initial);
+          await _saveCachedUser(initial);
+          if (!outer.isClosed) outer.add(initial);
         } catch (_) {
-          if (!controller.isClosed) {
-            controller.add(AppUser(
-              id: firebaseUser.uid,
-              name: firebaseUser.displayName ?? 'Pengguna SmartFi',
-              email: firebaseUser.email ?? '',
-              targetSavings: 5000000,
-              avatarUrl: firebaseUser.photoURL,
-              isTrial: false,
-            ));
+          final fallback = cached ??
+              AppUser(
+                id: firebaseUser.uid,
+                name: firebaseUser.displayName ?? 'Pengguna SmartFi',
+                email: firebaseUser.email ?? '',
+                targetSavings: 5000000,
+                avatarUrl: firebaseUser.photoURL,
+                isTrial: false,
+              );
+          await _saveCachedUser(fallback);
+          if (!outer.isClosed && cached == null) {
+            outer.add(fallback);
           }
         }
 
-        final sub = _firestore
+        cancelProfileSub();
+        if (outer.isClosed) return;
+        profileSub = _firestore
             .collection('users')
             .doc(firebaseUser.uid)
             .snapshots()
             .listen(
           (snap) {
-            if (!controller.isClosed && snap.exists && snap.data() != null) {
-              controller.add(_appUserFromDoc(firebaseUser, snap.data()!));
+            if (!outer.isClosed && snap.exists && snap.data() != null) {
+              final updated = _appUserFromDoc(firebaseUser, snap.data()!);
+              _saveCachedUser(updated);
+              outer.add(updated);
             }
           },
           onError: (_) {},
         );
+      }
 
-        controller.onCancel = sub.cancel;
+      // Saat aplikasi baru dibuka kembali setelah dihapus dari recents, langsung
+      // pulihkan user bila native FirebaseAuth.currentUser sudah tersedia tanpa
+      // harus menunggu timeout jaringan Firestore.
+      final immediate = _auth.currentUser;
+      if (immediate != null) {
+        unawaited(emitSignedInUser(immediate));
+      }
+
+      authSub = _auth.authStateChanges().listen((firebaseUser) async {
+        if (firebaseUser == null) {
+          // Beri jeda singkat hanya saat cold start bila sebelumnya pengguna
+          // tidak keluar secara eksplisit, untuk menghindari race restore token
+          // FirebaseAuth Android sebelum GoRouter me-redirect ke /login.
+          if (!emittedInitialSignedIn && !(await _wasExplicitlySignedOut())) {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            final restored = _auth.currentUser;
+            if (restored != null) {
+              await emitSignedInUser(restored);
+              return;
+            }
+          }
+          cancelProfileSub();
+          if (!outer.isClosed) outer.add(null);
+          return;
+        }
+
+        await emitSignedInUser(firebaseUser);
       });
+
+      outer.onCancel = () async {
+        await authSub?.cancel();
+        await profileSub?.cancel();
+      };
     });
   }
 
@@ -305,7 +402,9 @@ class FirebaseAuthRepository implements AuthRepository {
         password: password,
       );
       final user = credential.user!;
-      return await _getOrFetchUserProfile(user);
+      final appUser = await _getOrFetchUserProfile(user);
+      await _saveCachedUser(appUser);
+      return appUser;
     } catch (e) {
       throw Exception(_mapError(e));
     }
@@ -332,7 +431,9 @@ class FirebaseAuthRepository implements AuthRepository {
 
       final userCredential = await _auth.signInWithCredential(credential);
       final user = userCredential.user!;
-      return await _getOrFetchUserProfile(user);
+      final appUser = await _getOrFetchUserProfile(user);
+      await _saveCachedUser(appUser);
+      return appUser;
     } catch (e) {
       if (_shouldFallbackToWebGoogleSignIn(e)) {
         debugPrint(
@@ -362,11 +463,13 @@ class FirebaseAuthRepository implements AuthRepository {
       final user = credential.user!;
       await user.updateDisplayName(cleanName);
 
-      return await _initializeNewUser(
+      final appUser = await _initializeNewUser(
         uid: user.uid,
         name: cleanName,
         email: email.trim(),
       );
+      await _saveCachedUser(appUser);
+      return appUser;
     } catch (e) {
       throw Exception(_mapError(e));
     } finally {
@@ -427,6 +530,7 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {
+    await _markExplicitSignOut();
     await _auth.signOut();
     try {
       await _googleSignIn.signOut();

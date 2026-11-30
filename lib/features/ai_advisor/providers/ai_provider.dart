@@ -86,7 +86,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         final List<dynamic> list = jsonDecode(savedStr);
         final loaded = list
             .map((item) => ChatMessage.fromJson(item as Map<String, dynamic>))
-            .where((m) => !m.isError)
+            .where((m) => !m.isError && m.content.trim().isNotEmpty)
             .toList();
         if (loaded.isNotEmpty && mounted) {
           state = state.copyWith(messages: loaded);
@@ -154,8 +154,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }
     });
 
-    final recent15 = txs
-        .take(15)
+    final recent10 = txs
+        .take(10)
         .map((t) => {
               'tipe': t.type,
               'kategori': t.categoryName,
@@ -184,7 +184,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       'target_tabungan_bulanan': targetSavings,
       'kategori_terbesar': topCategory,
       'nominal_kategori_terbesar': topAmount,
-      'transaksi_terbaru': recent15,
+      'transaksi_terbaru': recent10,
     });
   }
 
@@ -245,6 +245,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
         history: currentMessages,
         financialContextJson: contextJson,
       );
+
+      if (reply.trim().isEmpty) {
+        throw Exception('Server AI mengembalikan respon kosong. Ketuk Coba Lagi.');
+      }
 
       final aiMsg = ChatMessage(
         id: _nextId(),
@@ -308,6 +312,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
         history: truncatedList,
         financialContextJson: contextJson,
       );
+
+      if (reply.trim().isEmpty) {
+        throw Exception('Server AI mengembalikan respon kosong. Ketuk Coba Lagi.');
+      }
 
       final aiMsg = ChatMessage(
         id: _nextId(),

@@ -10,6 +10,7 @@ enum AppUpdateStatus {
   idle,
   checking,
   upToDate,
+  notConfigured,
   available,
   downloading,
   needsPermission,
@@ -133,9 +134,20 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
 
     if (info == null) {
       state = state.copyWith(
-        status: AppUpdateStatus.upToDate,
+        status: AppUpdateStatus.notConfigured,
         clearUpdateInfo: true,
-        clearErrorMessage: true,
+        errorMessage:
+            'Konfigurasi pembaruan (Firestore app_config/android) belum dibuat.',
+      );
+      return;
+    }
+
+    if (!info.hasValidDownloadUrl) {
+      state = state.copyWith(
+        status: AppUpdateStatus.notConfigured,
+        updateInfo: info,
+        errorMessage:
+            'Tautan unduhan APK (downloadUrl) belum diisi pada Firestore app_config/android.',
       );
       return;
     }

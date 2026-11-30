@@ -1,0 +1,179 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="740"
+    android:viewportHeight="740">
+
+    <group
+        android:translateX="114"
+        android:translateY="114">
+
+        <!-- Ground Shadow -->
+        <path
+            android:fillColor="#291E293B"
+            android:pathData="M114,454 a142,18 0 1,0 284,0 a142,18 0 1,0 -284,0 z" />
+
+        <!-- Growth Bar Chart -->
+        <path
+            android:fillColor="#10B981"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="10"
+            android:strokeLineJoin="round"
+            android:pathData="M300,218 h16 a8,8 0 0,1 8,8 v90 a8,8 0 0,1 -8,8 h-16 a8,8 0 0,1 -8,-8 v-90 a8,8 0 0,1 8,-8 z" />
+        <path
+            android:fillColor="#10B981"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="10"
+            android:strokeLineJoin="round"
+            android:pathData="M344,182 h16 a8,8 0 0,1 8,8 v126 a8,8 0 0,1 -8,8 h-16 a8,8 0 0,1 -8,-8 v-126 a8,8 0 0,1 8,-8 z" />
+        <path
+            android:fillColor="#059669"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="10"
+            android:strokeLineJoin="round"
+            android:pathData="M388,146 h16 a8,8 0 0,1 8,8 v162 a8,8 0 0,1 -8,8 h-16 a8,8 0 0,1 -8,-8 v-162 a8,8 0 0,1 8,-8 z" />
+
+        <!-- Growth Arrow -->
+        <path
+            android:strokeColor="#0F172A"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M276,176 L328,128 L358,154 L420,90" />
+        <path
+            android:strokeColor="#10B981"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M276,176 L328,128 L358,154 L420,90" />
+        <path
+            android:fillColor="#10B981"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="10"
+            android:strokeLineJoin="round"
+            android:pathData="M438,72 L384,82 L426,124 Z" />
+
+        <!-- Robot Antennas -->
+        <path
+            android:strokeColor="#0F172A"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:pathData="M158,126 L128,74" />
+        <path
+            android:fillColor="#34D399"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="11"
+            android:pathData="M100,64 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 z" />
+        <path
+            android:strokeColor="#0F172A"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:pathData="M258,126 L288,74" />
+        <path
+            android:fillColor="#34D399"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="11"
+            android:pathData="M272,64 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 z" />
+
+        <!-- Robot Left Arm -->
+        <path
+            android:fillColor="#3B82F6"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="13"
+            android:strokeLineJoin="round"
+            android:pathData="M118,334 C84,344 68,370 82,386 C96,400 122,384 134,362 Z" />
+
+        <!-- Robot Body & Legs -->
+        <path
+            android:fillColor="#3B82F6"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:pathData="M134,306 L282,306 L282,426 C282,442 266,448 250,448 C234,448 224,438 224,422 L224,406 L192,406 L192,422 C192,438 182,448 166,448 C150,448 134,442 134,426 Z" />
+        <path
+            android:strokeColor="#93C5FD"
+            android:strokeWidth="10"
+            android:strokeLineCap="round"
+            android:pathData="M152,332 L152,392" />
+
+        <!-- Robot Head Shell -->
+        <path
+            android:fillColor="#3B82F6"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="15"
+            android:pathData="M162,114 h92 a76,76 0 0,1 76,76 v50 a76,76 0 0,1 -76,76 h-92 a76,76 0 0,1 -76,-76 v-50 a76,76 0 0,1 76,-76 z" />
+        <path
+            android:strokeColor="#93C5FD"
+            android:strokeWidth="9"
+            android:strokeLineCap="round"
+            android:pathData="M152,132 L264,132" />
+
+        <!-- Robot Face Screen -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="10"
+            android:pathData="M166,142 h84 a52,52 0 0,1 52,52 v42 a52,52 0 0,1 -52,52 h-84 a52,52 0 0,1 -52,-52 v-42 a52,52 0 0,1 52,-52 z" />
+
+        <!-- Robot Eyes & Smile -->
+        <path
+            android:fillColor="#0F172A"
+            android:pathData="M146,208 a18,23 0 1,0 36,0 a18,23 0 1,0 -36,0 z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M151.5,199 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 z" />
+        <path
+            android:fillColor="#0F172A"
+            android:pathData="M234,208 a18,23 0 1,0 36,0 a18,23 0 1,0 -36,0 z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M239.5,199 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 z" />
+        <path
+            android:fillColor="#0F172A"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="4"
+            android:strokeLineJoin="round"
+            android:pathData="M190,238 Q208,258 226,238 Z" />
+
+        <!-- Gold Coin -->
+        <path
+            android:fillColor="#B45309"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="14"
+            android:pathData="M246,336 a106,106 0 1,0 212,0 a106,106 0 1,0 -212,0 z" />
+        <path
+            android:fillColor="#FBBF24"
+            android:strokeColor="#0F172A"
+            android:strokeWidth="14"
+            android:pathData="M232,336 a104,104 0 1,0 208,0 a104,104 0 1,0 -208,0 z" />
+        <path
+            android:fillColor="#F59E0B"
+            android:strokeColor="#92400E"
+            android:strokeWidth="8"
+            android:pathData="M260,336 a76,76 0 1,0 152,0 a76,76 0 1,0 -152,0 z" />
+        <path
+            android:strokeColor="#FEF08A"
+            android:strokeWidth="10"
+            android:strokeLineCap="round"
+            android:pathData="M272,288 A84,84 0 0,1 364,256" />
+
+        <!-- Pure Vector "Rp" Mark -->
+        <path
+            android:strokeColor="#78350F"
+            android:strokeWidth="13"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M294,366 L294,306 L318,306 C331,306 338,313 338,323 C338,333 331,339 319,340 L339,366" />
+        <path
+            android:strokeColor="#78350F"
+            android:strokeWidth="13"
+            android:strokeLineCap="round"
+            android:pathData="M294,340 L318,340" />
+        <path
+            android:strokeColor="#78350F"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M358,378 L358,326 C358,323 360,321 364,321 L372,321 C383,321 390,328 390,339 C390,350 383,357 372,357 L358,357" />
+    </group>
+</vector>

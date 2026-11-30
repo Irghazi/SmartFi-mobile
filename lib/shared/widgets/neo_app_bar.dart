@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/services/audio_service.dart';
 import '../../core/services/spending_anomaly_detector.dart';
 import '../../core/theme/neo_colors.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import '../../features/recurring/providers/recurring_provider.dart';
 import '../../features/settings/providers/settings_provider.dart';
 import '../../features/transactions/providers/transaction_provider.dart';
 import 'neo_modal.dart';
@@ -28,6 +30,9 @@ class NeoAppBar extends ConsumerWidget implements PreferredSizeWidget {
   final Widget? leading;
   final List<Widget>? actions;
   final VoidCallback? onAvatarTap;
+  final bool showWishlistShortcut;
+  final GlobalKey? wishlistKey;
+  final GlobalKey? notificationKey;
 
   const NeoAppBar({
     super.key,
@@ -35,6 +40,9 @@ class NeoAppBar extends ConsumerWidget implements PreferredSizeWidget {
     this.leading,
     this.actions,
     this.onAvatarTap,
+    this.showWishlistShortcut = true,
+    this.wishlistKey,
+    this.notificationKey,
   });
 
   @override
@@ -68,6 +76,22 @@ class NeoAppBar extends ConsumerWidget implements PreferredSizeWidget {
 
     final notifications = <_NotificationItem>[];
     var hasAlert = false;
+
+    final dueRecurring = ref.watch(dueRecurringProvider);
+    if (dueRecurring.isNotEmpty) {
+      hasAlert = true;
+      final preview = dueRecurring
+          .take(2)
+          .map((r) => '${r.title} (${CurrencyFormatter.formatRupiah(r.nominal)})')
+          .join(', ');
+      final extra = dueRecurring.length > 2 ? ' +${dueRecurring.length - 2} lainnya' : '';
+      notifications.add(_NotificationItem(
+        icon: Icons.event_repeat,
+        accentColor: NeoColors.yellowAccent,
+        title: '${dueRecurring.length} Jadwal Rutin Jatuh Tempo',
+        body: '$preview$extra. Ketuk menu Jadwal Rutin untuk mencatat dengan 1 ketukan.',
+      ));
+    }
 
     final dailyAnomaly = ref.watch(dailyAnomalyProvider);
     if (dailyAnomaly.isAnomaly) {
@@ -178,8 +202,38 @@ class NeoAppBar extends ConsumerWidget implements PreferredSizeWidget {
               ),
               if (actions != null) ...actions!,
 
+              // Pintasan Wishlist Saving (Opsi 1)
+              if (showWishlistShortcut) ...[
+                Tooltip(
+                  message: 'Wishlist & Target Tabungan',
+                  child: GestureDetector(
+                    key: wishlistKey,
+                    onTap: () {
+                      AudioService().playClickSound();
+                      GoRouter.maybeOf(context)?.push('/goals');
+                    },
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: NeoColors.successGreenLight,
+                        border: Border.all(color: NeoColors.black, width: 2.0),
+                        boxShadow: NeoColors.hardShadow(offset: 2.0),
+                      ),
+                      child: const Icon(
+                        Icons.savings_outlined,
+                        size: 21,
+                        color: NeoColors.black,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+
               // Tombol Notifikasi (Lonceng Neobrutalism)
               GestureDetector(
+                key: notificationKey,
                 onTap: () {
                   AudioService().playClickSound();
                   NeoModal.show(
@@ -295,7 +349,7 @@ class NeoAppBar extends ConsumerWidget implements PreferredSizeWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
 
               // Avatar Pengguna
               GestureDetector(

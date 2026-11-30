@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/neo_colors.dart';
-import '../../../data/models/transaction_model.dart';
+import '../../../core/utils/currency_formatter.dart';
 import '../../../shared/widgets/blueprint_background.dart';
-import '../../auth/providers/auth_provider.dart';
+import '../../../shared/widgets/neo_button.dart';
+import '../../../shared/widgets/neo_card.dart';
 import '../../main/main_screen.dart';
+import '../../onboarding/providers/onboarding_provider.dart';
+import '../../recurring/providers/recurring_provider.dart';
 import '../../transactions/providers/transaction_provider.dart';
 import '../widgets/category_pie_chart.dart';
 import '../widgets/expense_bar_chart.dart';
-import '../widgets/initial_balance_dialog.dart';
 import '../widgets/recent_transactions_list.dart';
+import '../widgets/saving_goals_preview_card.dart';
 import '../widgets/spending_anomaly_banner.dart';
 import '../widgets/summary_cards.dart';
 import '../widgets/widget_2x2.dart';
@@ -25,25 +28,6 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  String? _checkedUserId;
-
-  Future<void> _checkInitialBalance(List<TransactionModel> transactions) async {
-    final user = ref.read(authStateProvider).asData?.value;
-    if (user == null) return;
-    if (_checkedUserId == user.id) return;
-    _checkedUserId = user.id;
-
-    final prefs = await SharedPreferences.getInstance();
-    final isCompleted = prefs.getBool('smartfi_onboarding_completed_${user.id}') ?? false;
-
-    if (transactions.isEmpty && !isCompleted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          InitialBalanceDialog.show(context);
-        }
-      });
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +77,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ],
           ),
           data: (transactions) {
-            _checkInitialBalance(transactions);
+            final tutorialKeys = ref.read(tutorialKeysProvider);
 
             // Perhitungan data keuangan
             final income = transactions
@@ -186,6 +170,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
                 // 3 Kartu Ringkasan (Saldo, Masuk, Keluar)
                 DashboardSummaryCards(
+                  key: tutorialKeys.dashboardSummaryKey,
                   balance: balance,
                   income: income,
                   expense: expense,
@@ -200,6 +185,69 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   targetSavings: ref.watch(settingsProvider).savingsTarget,
                   transactionsThisMonth: transactionsThisMonth,
                 ),
+                const SizedBox(height: 20),
+
+                // Pengingat Tagihan / Transaksi Rutin Jatuh Tempo (Point 5)
+                Builder(
+                  builder: (context) {
+                    final dueRules = ref.watch(dueRecurringProvider);
+                    if (dueRules.isEmpty) return const SizedBox.shrink();
+                    final first = dueRules.first;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: NeoCard(
+                        backgroundColor: NeoColors.yellowAccent,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.event_repeat,
+                                  size: 20,
+                                  color: NeoColors.black,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${dueRules.length} JADWAL RUTIN JATUH TEMPO',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 13,
+                                      color: NeoColors.black,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '${first.title} (${CurrencyFormatter.formatRupiah(first.nominal)})${dueRules.length > 1 ? ' +${dueRules.length - 1} lainnya' : ''} siap dicatat.',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                color: NeoColors.black,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            NeoButton(
+                              text: 'KELOLA & CATAT TAGIHAN',
+                              variant: NeoButtonVariant.primary,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                                horizontal: 14,
+                              ),
+                              onPressed: () => context.push('/recurring'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                // Ringkasan Target Menabung Bertujuan (Point 7)
+                const SavingGoalsPreviewCard(),
                 const SizedBox(height: 20),
 
                 // Grafik Batang Pengeluaran 7 Hari

@@ -69,10 +69,12 @@ class ChatMessageBubble extends StatelessWidget {
                     border: Border.all(color: borderCol, width: 2),
                     boxShadow: NeoColors.hardShadow(offset: 4),
                   ),
-                  child: message.content.trim().isEmpty
+                  child: (message.content.trim().isEmpty && isAiLoading)
                       ? _BouncingDotsIndicator(dotColor: textCol)
                       : MarkdownBody(
-                          data: message.content,
+                          data: message.content.trim().isEmpty
+                              ? 'Respon AI kosong. Ketuk **Muat Ulang Respon** untuk mencoba lagi.'
+                              : message.content,
                           selectable: true,
                           styleSheet: MarkdownStyleSheet(
                             p: TextStyle(

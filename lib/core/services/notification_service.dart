@@ -13,10 +13,12 @@ class NotificationService {
 
   static const int _dailyReminderId = 1001;
   static const int _anomalyAlertId = 2001;
+  static const int _dueBillAlertId = 2002;
   static const int _testNotificationId = 3001;
 
   static const String _lastAnomalyDateKey = 'smartfi_anomaly_last_date';
   static const String _lastAnomalyAmountKey = 'smartfi_anomaly_last_amount';
+  static const String _lastDueBillPeriodKey = 'smartfi_due_bill_last_period';
 
   final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
@@ -191,11 +193,48 @@ class NotificationService {
       await _notificationsPlugin.show(
         _testNotificationId,
         'Notifikasi SmartFi Aktif!',
-        'Pengingat harian & peringatan anomali pengeluaran siap bekerja di perangkatmu.',
+        'Pengingat harian, tagihan jatuh tempo, & peringatan anomali siap bekerja.',
         const NotificationDetails(android: androidDetails),
       );
     } catch (e) {
       debugPrint('Gagal mengirim notifikasi uji coba: $e');
+    }
+  }
+
+  /// Menampilkan pengingat ketika ada tagihan / transaksi rutin jatuh tempo
+  Future<void> showDueBillReminder({
+    required String title,
+    required String body,
+    required String dedupKey,
+  }) async {
+    try {
+      if (!_isInitialized) {
+        await init();
+      }
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(_lastDueBillPeriodKey) == dedupKey) {
+        return;
+      }
+      await prefs.setString(_lastDueBillPeriodKey, dedupKey);
+
+      final androidDetails = AndroidNotificationDetails(
+        'smartfi_recurring_channel',
+        'Pengingat Tagihan & Transaksi Rutin',
+        channelDescription:
+            'Pemberitahuan saat jadwal tagihan atau pemasukan rutin jatuh tempo.',
+        importance: Importance.high,
+        priority: Priority.high,
+        styleInformation: BigTextStyleInformation(body),
+      );
+
+      await _notificationsPlugin.show(
+        _dueBillAlertId,
+        title,
+        body,
+        NotificationDetails(android: androidDetails),
+      );
+    } catch (e) {
+      debugPrint('Gagal menampilkan pengingat tagihan: $e');
     }
   }
 }

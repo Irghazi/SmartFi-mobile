@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/audio_service.dart';
+import '../../../core/services/voice_input_service.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../data/models/category_model.dart';
 import '../../../shared/widgets/neo_button.dart';
@@ -33,11 +34,47 @@ class _SmartInputBoxState extends ConsumerState<SmartInputBox> {
   final _textController = TextEditingController();
   SmartInputResult? _previewResult;
   bool _isProcessing = false;
+  bool _isListeningVoice = false;
 
   @override
   void dispose() {
     _textController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleVoiceInput() async {
+    if (_isProcessing || _isListeningVoice) return;
+    AudioService().playClickSound();
+    setState(() => _isListeningVoice = true);
+    try {
+      final spoken = await VoiceInputService().listenIndonesian();
+      if (!mounted) return;
+      if (spoken.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tidak ada suara yang terdeteksi.'),
+            backgroundColor: NeoColors.warningYellow,
+          ),
+        );
+        return;
+      }
+      _textController.text = spoken;
+      setState(() => _isListeningVoice = false);
+      await _handleProcessAI();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: NeoColors.dangerRed,
+          ),
+        );
+      }
+    } finally {
+      if (mounted && _isListeningVoice) {
+        setState(() => _isListeningVoice = false);
+      }
+    }
   }
 
   Future<void> _handleProcessAI() async {
@@ -182,13 +219,53 @@ class _SmartInputBoxState extends ConsumerState<SmartInputBox> {
           ),
           const SizedBox(height: 12),
 
-          // Tombol Proses
-          NeoButton(
-            text: 'Proses Dengan AI',
-            isLoading: _isProcessing,
-            onPressed: _handleProcessAI,
-            variant: NeoButtonVariant.primary,
-            icon: const Icon(Icons.psychology, color: NeoColors.white),
+          // Tombol Proses & Input Suara
+          Row(
+            children: [
+              Expanded(
+                child: NeoButton(
+                  text: 'Proses Dengan AI',
+                  isLoading: _isProcessing,
+                  onPressed: _handleProcessAI,
+                  variant: NeoButtonVariant.primary,
+                  icon: const Icon(Icons.psychology, color: NeoColors.white),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Input Suara Bahasa Indonesia',
+                child: InkWell(
+                  onTap: (_isProcessing || _isListeningVoice) ? null : _handleVoiceInput,
+                  child: Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: _isListeningVoice
+                          ? NeoColors.dangerRedLight
+                          : NeoColors.yellowAccent,
+                      border: Border.all(color: NeoColors.black, width: 2.0),
+                      boxShadow: NeoColors.hardShadow(offset: 4.0),
+                    ),
+                    child: _isListeningVoice
+                        ? const Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: NeoColors.black,
+                              ),
+                            ),
+                          )
+                        : const Icon(
+                            Icons.mic,
+                            color: NeoColors.black,
+                            size: 24,
+                          ),
+                  ),
+                ),
+              ),
+            ],
           ),
 
           // Tampilan Preview

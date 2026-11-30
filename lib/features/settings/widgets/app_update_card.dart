@@ -26,6 +26,15 @@ class AppUpdateCard extends ConsumerWidget {
     if (status == AppUpdateStatus.available ||
         status == AppUpdateStatus.readyToInstall) {
       await UpdateDialog.show(context);
+    } else if (status == AppUpdateStatus.notConfigured) {
+      final infoMsg = ref.read(appUpdateProvider).errorMessage ??
+          'Konfigurasi pembaruan di Firestore (app_config/android) belum diatur.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(infoMsg),
+          backgroundColor: NeoColors.warningYellow,
+        ),
+      );
     } else if (status == AppUpdateStatus.error) {
       final err = ref.read(appUpdateProvider).errorMessage ??
           'Gagal memeriksa pembaruan.';
@@ -56,14 +65,21 @@ class AppUpdateCard extends ConsumerWidget {
     final borderCol = NeoColors.border(context);
     final secondaryCol = NeoColors.surfaceSecondary(context);
 
+    final isNotConfigured =
+        updateState.status == AppUpdateStatus.notConfigured;
+
     final badgeText = isChecking
         ? 'MENGECEK'
         : (hasUpdate
             ? 'v${updateState.updateInfo!.latestVersion}'
-            : 'TERBARU');
+            : (isNotConfigured ? 'BELUM DIATUR' : 'TERBARU'));
     final badgeColor = isChecking
         ? NeoColors.primaryBlueLight
-        : (hasUpdate ? NeoColors.yellowAccent : NeoColors.successGreenLight);
+        : (hasUpdate
+            ? NeoColors.yellowAccent
+            : (isNotConfigured
+                ? NeoColors.primaryBlueLight
+                : NeoColors.successGreenLight));
 
     return NeoCard(
       child: Column(

@@ -6,7 +6,10 @@ import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/categories/screens/categories_screen.dart';
+import '../../features/goals/screens/goal_detail_screen.dart';
+import '../../features/goals/screens/saving_goals_screen.dart';
 import '../../features/main/main_screen.dart';
+import '../../features/recurring/screens/recurring_screen.dart';
 import '../../shared/widgets/blueprint_background.dart';
 import '../../shared/widgets/neo_card.dart';
 
@@ -24,11 +27,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       final authState = ref.read(authStateProvider);
       final loc = state.matchedLocation;
 
-      if (authState.isLoading) {
+      if (authState.isLoading && !authState.hasValue) {
         return loc == '/splash' ? null : '/splash';
       }
 
-      final isLoggedIn = authState.asData?.value != null;
+      final isLoggedIn = authState.valueOrNull != null;
       final isAuthRoute = loc == '/login' || loc == '/register';
 
       if (!isLoggedIn && !isAuthRoute) {
@@ -62,6 +65,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/categories',
         builder: (context, state) => const CategoriesScreen(),
       ),
+      GoRoute(
+        path: '/recurring',
+        builder: (context, state) => const RecurringScreen(),
+      ),
+      GoRoute(
+        path: '/goals',
+        builder: (context, state) => const SavingGoalsScreen(),
+      ),
+      GoRoute(
+        path: '/goals/:goalId',
+        builder: (context, state) => GoalDetailScreen(
+          goalId: state.pathParameters['goalId'] ?? '',
+        ),
+      ),
     ],
   );
 });
@@ -69,7 +86,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 class _AuthStateNotifier extends ChangeNotifier {
   _AuthStateNotifier(Ref ref) {
     ref.listen(
-      authStateProvider.select((s) => (s.isLoading, s.asData?.value?.id)),
+      authStateProvider.select((s) => (s.isLoading && !s.hasValue, s.valueOrNull?.id)),
       (_, __) {
         notifyListeners();
       },

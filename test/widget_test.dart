@@ -1,10 +1,17 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile/core/config/ai_config.dart';
 import 'package:mobile/core/services/ai_topic_guard.dart';
+import 'package:mobile/core/services/app_lock_service.dart';
 import 'package:mobile/core/services/app_update_service.dart';
+import 'package:mobile/core/services/bug_report_service.dart';
 import 'package:mobile/core/services/home_widget_service.dart';
 import 'package:mobile/core/services/spending_anomaly_detector.dart';
 import 'package:mobile/core/theme/neo_theme.dart';
@@ -12,6 +19,8 @@ import 'package:mobile/core/utils/currency_formatter.dart';
 import 'package:mobile/core/utils/validators.dart';
 import 'package:mobile/data/models/app_update_model.dart';
 import 'package:mobile/data/models/category_model.dart';
+import 'package:mobile/data/models/recurring_transaction_model.dart';
+import 'package:mobile/data/models/saving_goal_model.dart';
 import 'package:mobile/data/models/transaction_model.dart';
 import 'package:mobile/data/models/user_model.dart';
 import 'package:mobile/data/repositories/dummy/dummy_ai_repository.dart';
@@ -19,6 +28,8 @@ import 'package:mobile/data/repositories/dummy/dummy_auth_repository.dart';
 import 'package:mobile/data/repositories/dummy/dummy_category_repository.dart';
 import 'package:mobile/data/repositories/dummy/dummy_transaction_repository.dart';
 import 'package:mobile/data/repositories/openai/openai_ai_repository.dart';
+import 'package:mobile/features/ai_advisor/models/chat_message.dart';
+import 'package:mobile/features/ai_advisor/widgets/chat_message_bubble.dart';
 import 'package:mobile/features/auth/providers/auth_provider.dart';
 import 'package:mobile/features/auth/screens/login_screen.dart';
 import 'package:mobile/features/auth/screens/register_screen.dart';
@@ -26,16 +37,27 @@ import 'package:mobile/features/categories/providers/category_provider.dart';
 import 'package:mobile/features/dashboard/widgets/category_pie_chart.dart';
 import 'package:mobile/features/dashboard/widgets/expense_bar_chart.dart';
 import 'package:mobile/features/dashboard/widgets/recent_transactions_list.dart';
+import 'package:mobile/features/dashboard/widgets/saving_goals_preview_card.dart';
 import 'package:mobile/features/dashboard/widgets/spending_anomaly_banner.dart';
 import 'package:mobile/features/dashboard/widgets/summary_cards.dart';
 import 'package:mobile/features/dashboard/widgets/widget_2x2.dart';
+import 'package:mobile/features/goals/providers/saving_goals_provider.dart';
+import 'package:mobile/features/goals/screens/goal_detail_screen.dart';
+import 'package:mobile/features/main/main_screen.dart';
+import 'package:mobile/features/onboarding/providers/onboarding_provider.dart';
+import 'package:mobile/features/recurring/providers/recurring_provider.dart';
 import 'package:mobile/features/reports/widgets/report_filter_card.dart';
 import 'package:mobile/features/reports/widgets/report_summary_cards.dart';
 import 'package:mobile/features/reports/widgets/report_table.dart';
+import 'package:mobile/features/security/providers/app_lock_provider.dart';
+import 'package:mobile/features/security/widgets/app_lock_overlay.dart';
+import 'package:mobile/features/security/widgets/security_settings_card.dart';
 import 'package:mobile/features/settings/providers/settings_provider.dart';
+import 'package:mobile/features/settings/screens/settings_screen.dart';
 import 'package:mobile/features/settings/widgets/app_update_card.dart';
 import 'package:mobile/features/settings/widgets/audio_settings_card.dart';
 import 'package:mobile/features/settings/widgets/balance_correction_card.dart';
+import 'package:mobile/features/settings/widgets/bug_report_card.dart';
 import 'package:mobile/features/settings/widgets/danger_zone_card.dart';
 import 'package:mobile/features/settings/widgets/notification_settings_card.dart';
 import 'package:mobile/features/settings/widgets/savings_target_card.dart';
@@ -985,6 +1007,813 @@ void main() {
 
       expect(saved, isFalse);
       expect(find.textContaining('Saldo tidak mencukupi'), findsOneWidget);
+    });
+
+    test('OpenAiAiRepository mengirim max_tokens >= 2000 & menolak respon content kosong', () async {
+      Map<String, dynamic>? capturedPayload;
+      final emptyContentClient = MockClient((request) async {
+        capturedPayload = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'finish_reason': 'length',
+                'message': {'role': 'assistant', 'content': ''},
+              }
+            ]
+          }),
+          200,
+        );
+      });
+
+      final repo = OpenAiAiRepository(client: emptyContentClient);
+      if (AiConfig.hasApiKey) {
+        await expectLater(
+          repo.askMentor(
+            message: 'Analisis saldo saya',
+            history: const [],
+            financialContextJson: '{"saldo_terkini": 50000}',
+          ),
+          throwsA(isA<HttpException>()),
+        );
+        expect(capturedPayload?['max_tokens'], greaterThanOrEqualTo(2000));
+        expect(capturedPayload?['reasoning_effort'], 'low');
+      } else {
+        await expectLater(
+          repo.askMentor(
+            message: 'Analisis saldo saya',
+            history: const [],
+            financialContextJson: '{"saldo_terkini": 50000}',
+          ),
+          throwsA(isA<SocketException>()),
+        );
+      }
+    });
+
+    testWidgets('ChatMessageBubble tidak merender animasi titik selamanya saat !isAiLoading', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ChatMessageBubble(
+              message: ChatMessage(
+                id: 'empty_ai',
+                role: 'ai',
+                content: '',
+                createdAt: DateTime(2026, 11, 26),
+              ),
+              isAiLoading: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Respon AI kosong'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('RecurringTransactionModel menghitung jatuh tempo bulanan, mingguan & cegah duplikasi periode', () {
+      final monthlyRule = RecurringTransactionModel(
+        id: 'rec_1',
+        userId: 'u1',
+        title: 'Bayar Internet',
+        type: 'expense',
+        nominal: 300000,
+        categoryName: 'Tagihan',
+        frequency: 'monthly',
+        dayOfMonth: 10,
+        createdAt: DateTime(2026, 1, 1),
+      );
+
+      final beforeDue = DateTime(2026, 11, 5);
+      final onDue = DateTime(2026, 11, 10);
+      expect(monthlyRule.isDueNow(beforeDue), isFalse);
+      expect(monthlyRule.isDueNow(onDue), isTrue);
+      expect(monthlyRule.currentPeriodKey(onDue), 'm_2026-11');
+
+      final alreadyProcessed = monthlyRule.copyWith(
+        lastProcessedPeriod: monthlyRule.currentPeriodKey(onDue),
+      );
+      expect(alreadyProcessed.isDueNow(onDue), isFalse);
+
+      final weeklyRule = RecurringTransactionModel(
+        id: 'rec_2',
+        userId: 'u1',
+        title: 'Gaji Mingguan',
+        type: 'income',
+        nominal: 500000,
+        categoryName: 'Gaji',
+        frequency: 'weekly',
+        dayOfWeek: DateTime.friday,
+        createdAt: DateTime(2026, 1, 1),
+      );
+      // 2026-11-27 adalah Jumat
+      expect(weeklyRule.isDueNow(DateTime(2026, 11, 25)), isFalse);
+      expect(weeklyRule.isDueNow(DateTime(2026, 11, 27)), isTrue);
+      expect(weeklyRule.scheduleLabel, 'Setiap Jumat');
+    });
+
+    test('RecurringNotifier autoCreate mencatat transaksi 1x per periode', () async {
+      SharedPreferences.setMockInitialValues({});
+      final stubTx = _StubTransactionsNotifier([
+        TransactionModel(
+          id: 'seed_inc',
+          userId: 'u1',
+          type: 'income',
+          nominal: 1000000,
+          description: 'Gaji Awal',
+          categoryName: 'Gaji',
+          transactionDate: DateTime(2026, 11, 1),
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      ]);
+
+      final container = ProviderContainer(
+        overrides: [
+          transactionsProvider.overrideWith((ref) => stubTx),
+          recurringProvider.overrideWith((ref) => RecurringNotifier(ref, null)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(recurringProvider.notifier);
+      // Pakai tanggal masa depan di bulan depan agar addRule() belum memicu saat ini
+      await notifier.addRule(
+        RecurringTransactionModel(
+          id: 'rec_auto',
+          userId: 'u1',
+          title: 'Kos Bulanan',
+          type: 'expense',
+          nominal: 450000,
+          categoryName: 'Tagihan',
+          frequency: 'monthly',
+          dayOfMonth: 15,
+          autoCreate: true,
+          lastProcessedPeriod: RecurringTransactionModel(
+            id: 'tmp',
+            userId: 'u1',
+            title: 'tmp',
+            type: 'expense',
+            nominal: 1,
+            categoryName: 'Tagihan',
+            createdAt: DateTime(2026, 11, 1),
+          ).currentPeriodKey(DateTime.now()),
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      );
+
+      final beforeDueNextMonth = await notifier.processDueRules(now: DateTime(2027, 1, 10));
+      final firstDueNextMonth = await notifier.processDueRules(now: DateTime(2027, 1, 16));
+      final duplicateSameMonth = await notifier.processDueRules(now: DateTime(2027, 1, 20));
+
+      expect(beforeDueNextMonth, 0);
+      expect(firstDueNextMonth, 1);
+      expect(duplicateSameMonth, 0);
+      final txs = container.read(transactionsProvider).asData?.value ?? [];
+      expect(txs.length, 2);
+      expect(txs.any((t) => t.description.contains('Kos Bulanan')), isTrue);
+    });
+
+    test('SavingGoalModel & SavingGoalsNotifier.topUpGoal memvalidasi saldo', () async {
+      SharedPreferences.setMockInitialValues({});
+      final stubTx = _StubTransactionsNotifier([
+        TransactionModel(
+          id: 'seed_inc',
+          userId: 'u1',
+          type: 'income',
+          nominal: 500000,
+          description: 'Pemasukan',
+          categoryName: 'Gaji',
+          transactionDate: DateTime(2026, 11, 1),
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      ]);
+
+      final goal = SavingGoalModel(
+        id: 'goal_1',
+        userId: 'u1',
+        title: 'Dana Darurat',
+        targetAmount: 1000000,
+        currentAmount: 200000,
+        targetDate: DateTime(2027, 3, 26),
+        createdAt: DateTime(2026, 11, 1),
+      );
+      expect(goal.progressPercent, 20);
+      expect(goal.remainingAmount, 800000);
+      expect(goal.recommendedMonthlyDeposit(DateTime(2026, 11, 26)), greaterThan(0));
+
+      final container = ProviderContainer(
+        overrides: [
+          transactionsProvider.overrideWith((ref) => stubTx),
+          savingGoalsProvider.overrideWith((ref) => SavingGoalsNotifier(ref, null)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final goalsNotifier = container.read(savingGoalsProvider.notifier);
+      await goalsNotifier.addGoal(goal);
+
+      // Melebihi saldo (500rb) harus gagal
+      await expectLater(
+        goalsNotifier.topUpGoal(goalId: 'goal_1', amount: 600000),
+        throwsException,
+      );
+
+      // Top-up valid (300rb) berhasil & mengurangi saldo via transaksi alokasi
+      await goalsNotifier.topUpGoal(goalId: 'goal_1', amount: 300000);
+      final updatedGoal = container.read(savingGoalsProvider).first;
+      expect(updatedGoal.currentAmount, 500000);
+      expect(updatedGoal.progressPercent, 50);
+    });
+
+    test('AppLockService & AppLockNotifier menyimpan, memverifikasi, dan membuka kunci PIN 6-digit', () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = AppLockService();
+      await service.savePin('123456');
+
+      expect(await service.verifyPin('123456'), isTrue);
+      expect(await service.verifyPin('654321'), isFalse);
+
+      final notifier = AppLockNotifier(service);
+      await notifier.init();
+      expect(notifier.state.isEnabled, isTrue);
+      expect(notifier.state.isLocked, isTrue);
+
+      final unlocked = await notifier.unlockWithPin('123456');
+      expect(unlocked, isTrue);
+      expect(notifier.state.isLocked, isFalse);
+
+      notifier.lockIfEnabled();
+      expect(notifier.state.isLocked, isTrue);
+    });
+
+    testWidgets('SavingGoalsPreviewCard, SecuritySettingsCard & AppLockOverlay bebas overflow di 320px Dark Mode', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            savingGoalsProvider.overrideWith((ref) {
+              final n = SavingGoalsNotifier(ref, null);
+              n.state = [
+                SavingGoalModel(
+                  id: 'g1',
+                  userId: 'u1',
+                  title: 'Laptop Kerja Baru Super Panjang',
+                  targetAmount: 10000000,
+                  currentAmount: 4000000,
+                  createdAt: DateTime(2026, 11, 1),
+                ),
+              ];
+              return n;
+            }),
+            appLockProvider.overrideWith((ref) {
+              final n = AppLockNotifier(AppLockService());
+              n.state = const AppLockState(
+                isLoaded: true,
+                isEnabled: true,
+                hasPin: true,
+                useBiometric: false,
+                isBiometricSupported: true,
+                isLocked: true,
+              );
+              return n;
+            }),
+          ],
+          child: MaterialApp(
+            theme: NeoTheme.darkTheme,
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    SavingGoalsPreviewCard(),
+                    SizedBox(height: 16),
+                    SecuritySettingsCard(),
+                    SizedBox(height: 16),
+                    SizedBox(height: 620, child: AppLockOverlay()),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TARGET TABUNGAN'), findsOneWidget);
+      expect(find.text('KEAMANAN APLIKASI'), findsOneWidget);
+      expect(find.text('SMARTFI TERKUNCI'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('DummyAuthRepository memulihkan sesi login setelah cold start & tidak reset saat restart', () async {
+      SharedPreferences.setMockInitialValues({});
+      final firstSessionRepo = DummyAuthRepository();
+      final loggedInUser = await firstSessionRepo.signInWithEmailPassword(
+        'tester@smartfi.app',
+        'rahasia123',
+      );
+      expect(loggedInUser.email, 'tester@smartfi.app');
+
+      // Simulasi aplikasi ditutup paksa dari latar belakang lalu dibuka kembali
+      final freshRestartRepo = DummyAuthRepository();
+      final restoredUser = await freshRestartRepo.authStateChanges().first;
+      expect(restoredUser, isNotNull);
+      expect(restoredUser?.email, 'tester@smartfi.app');
+
+      await freshRestartRepo.signOut();
+      final afterSignOutRepo = DummyAuthRepository();
+      expect(await afterSignOutRepo.authStateChanges().first, isNull);
+    });
+
+    testWidgets('SettingsScreen menampilkan grid 2 kolom bebas overflow di 320px & membuka jendela detail berlatar blur', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream<AppUser?>.value(null)),
+            transactionRepositoryProvider.overrideWithValue(
+              DummyTransactionRepository(),
+            ),
+            transactionsProvider.overrideWith(
+              (ref) => _StubTransactionsNotifier(const []),
+            ),
+            appUpdateProvider.overrideWith(
+              (ref) => _StubAppUpdateNotifier(const AppUpdateState()),
+            ),
+            appLockProvider.overrideWith(
+              (ref) => AppLockNotifier(AppLockService()),
+            ),
+          ],
+          child: MaterialApp(
+            theme: NeoTheme.darkTheme,
+            home: const MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.3)),
+              child: Scaffold(body: SettingsScreen()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Awalnya hanya card ringkas, belum ada detail widget di pohon widget
+      expect(find.text('NOTIFIKASI'), findsOneWidget);
+      expect(find.text('TEMA TAMPILAN'), findsOneWidget);
+      expect(find.byType(NotificationSettingsCard), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // Ketuk card NOTIFIKASI -> muncul jendela detail di tengah + BackdropFilter blur
+      await tester.ensureVisible(find.text('NOTIFIKASI'));
+      await tester.tap(find.text('NOTIFIKASI'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('PENGATURAN NOTIFIKASI'), findsOneWidget);
+      expect(find.byType(NotificationSettingsCard), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Tutup jendela detail lewat tombol X
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotificationSettingsCard), findsNothing);
+    });
+
+    test('Wishlist Saving Folder & Item menghitung total otomatis, JSON round-trip, & beli dari dana folder', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer(
+        overrides: [
+          savingGoalsProvider.overrideWith((ref) => SavingGoalsNotifier(ref, null)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(savingGoalsProvider.notifier);
+      final baseGoal = SavingGoalModel(
+        id: 'modif_1',
+        userId: 'u1',
+        title: 'Modifikasi Motor',
+        targetAmount: 0,
+        currentAmount: 950000,
+        createdAt: DateTime(2026, 11, 30),
+      );
+      await notifier.addGoal(baseGoal);
+
+      // Tambah sub-folder "Kaki-kaki" berisi Ban + Baut x4
+      await notifier.addSubFolder(
+        goalId: 'modif_1',
+        folder: const WishlistFolderModel(
+          id: 'sf_1',
+          name: 'Kaki-kaki',
+          items: [
+            WishlistItemModel(id: 'i1', name: 'Ban Pirelli', price: 750000),
+            WishlistItemModel(id: 'i2', name: 'Baut Probolt', price: 15000, quantity: 4),
+          ],
+        ),
+      );
+
+      // Tambah item langsung di level utama: Knalpot 850rb
+      await notifier.addWishlistItem(
+        goalId: 'modif_1',
+        item: const WishlistItemModel(
+          id: 'i3',
+          name: 'Knalpot Racing',
+          price: 850000,
+          note: 'Toko Resmi',
+        ),
+      );
+
+      var current = container.read(savingGoalsProvider).first;
+      // 750.000 + (15.000 * 4) + 850.000 = 1.660.000
+      expect(current.effectiveTargetAmount, 1660000);
+      expect(current.totalItemCount, 3);
+      expect(current.purchasedItemCount, 0);
+      expect(current.remainingAmount, 710000); // 1.660.000 - 950.000
+
+      // Tandai Knalpot (850rb) sudah dibeli memakai dana tabungan folder (950rb -> 100rb)
+      await notifier.toggleItemPurchased(
+        goalId: 'modif_1',
+        itemId: 'i3',
+        deductFromGoalBalance: true,
+      );
+
+      current = container.read(savingGoalsProvider).first;
+      expect(current.currentAmount, 100000);
+      expect(current.purchasedAmount, 850000);
+      expect(current.achievedAmount, 950000);
+      expect(current.remainingAmount, 710000);
+      expect(current.purchasedItemCount, 1);
+
+      // Verifikasi round-trip JSON menjaga folder & item
+      final restored = SavingGoalModel.fromJson(current.toJson());
+      expect(restored.folders.length, 1);
+      expect(restored.folders.first.name, 'Kaki-kaki');
+      expect(restored.items.single.isPurchased, isTrue);
+      expect(restored.effectiveTargetAmount, 1660000);
+    });
+
+    testWidgets('NeoAppBar menampilkan ikon shortcut Wishlist & GoalDetailScreen bebas overflow di 320px Dark Mode', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const sampleGoalId = 'g_detail';
+      final sampleGoal = SavingGoalModel(
+        id: sampleGoalId,
+        userId: 'u1',
+        title: 'Modifikasi Motor Sport Harian',
+        targetAmount: 0,
+        currentAmount: 900000,
+        createdAt: DateTime(2026, 11, 30),
+        folders: const [
+          WishlistFolderModel(
+            id: 'f1',
+            name: 'Kaki-kaki & Pengereman',
+            items: [
+              WishlistItemModel(
+                id: 'it1',
+                name: 'Kampas Rem Ceramic',
+                price: 120000,
+                quantity: 2,
+                note: 'Toko Jaya Motor',
+              ),
+            ],
+          ),
+        ],
+        items: const [
+          WishlistItemModel(id: 'it2', name: 'Spion Bar End', price: 150000),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            savingGoalsProvider.overrideWith((ref) {
+              final n = SavingGoalsNotifier(ref, null);
+              n.state = [sampleGoal];
+              return n;
+            }),
+          ],
+          child: MaterialApp(
+            theme: NeoTheme.darkTheme,
+            home: const MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.3)),
+              child: Column(
+                children: [
+                  NeoAppBar(title: 'Beranda'),
+                  Expanded(child: GoalDetailScreen(goalId: sampleGoalId)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Ikon shortcut Wishlist di AppBar atas + konten Folder & Item tampil tanpa overflow
+      expect(find.byTooltip('Wishlist & Target Tabungan'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Kampas Rem Ceramic'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Kaki-kaki & Pengereman'), findsOneWidget);
+      expect(find.text('Kampas Rem Ceramic'), findsOneWidget);
+      expect(find.text('SIAP DIBELI'), findsAtLeastNWidgets(1));
+      await tester.scrollUntilVisible(
+        find.text('Spion Bar End'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Spion Bar End'), findsOneWidget);
+      expect(find.text('SIAP DIBELI'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('OnboardingNotifier memicu Welcome -> Tutorial 7 langkah -> Saldo Awal hanya 1x untuk akun baru', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer(
+        overrides: [
+          transactionsProvider.overrideWith(
+            (ref) => _StubTransactionsNotifier(const []),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(onboardingProvider.notifier);
+
+      // Akun baru (0 transaksi, belum pernah tutorial) -> masuk stage welcome
+      await notifier.maybeStartForNewAccount(
+        uid: 'new_u1',
+        userName: 'Budi',
+        transactions: const [],
+      );
+      expect(container.read(onboardingProvider).stage, OnboardingStage.welcome);
+
+      // Mulai tutorial -> masuk langkah 1 (tab Beranda = 0)
+      notifier.startTutorial();
+      expect(container.read(onboardingProvider).stage, OnboardingStage.tutorial);
+      expect(container.read(onboardingProvider).stepIndex, 0);
+      expect(container.read(mainTabIndexProvider), 0);
+
+      // Langkah 4 -> pindah ke tab Transaksi (index 1)
+      notifier.nextStep();
+      notifier.nextStep();
+      notifier.nextStep();
+      expect(container.read(onboardingProvider).stepIndex, 3);
+      expect(container.read(mainTabIndexProvider), 1);
+
+      // Langkah 5, 6, 7 -> Mentor (2), Laporan (3), Pengaturan (4)
+      notifier.nextStep();
+      expect(container.read(mainTabIndexProvider), 2);
+      notifier.nextStep();
+      expect(container.read(mainTabIndexProvider), 3);
+      notifier.nextStep();
+      expect(container.read(mainTabIndexProvider), 4);
+
+      // Selesai langkah 7 -> otomatis masuk stage initialBalance & tab kembali ke Beranda (0)
+      notifier.nextStep();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(onboardingProvider).stage, OnboardingStage.initialBalance);
+      expect(container.read(mainTabIndexProvider), 0);
+
+      notifier.completeInitialBalance();
+      expect(container.read(onboardingProvider).stage, OnboardingStage.idle);
+
+      // Login ulang / cek akun baru kedua kalinya tidak mengulang tutorial
+      notifier.resetSessionCache();
+      await notifier.maybeStartForNewAccount(
+        uid: 'new_u1',
+        userName: 'Budi',
+        transactions: const [],
+      );
+      expect(container.read(onboardingProvider).stage, OnboardingStage.initialBalance,
+          reason: 'Tutorial sudah selesai; hanya dialog saldo awal yang perlu dilanjutkan');
+
+      // Simulasikan setelah saldo awal disimpan -> kedua flag selesai, tidak muncul lagi
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(OnboardingNotifier.balanceKey('new_u1'), true);
+      notifier.resetSessionCache();
+      await notifier.maybeStartForNewAccount(
+        uid: 'new_u1',
+        userName: 'Budi',
+        transactions: const [],
+      );
+      expect(container.read(onboardingProvider).stage, OnboardingStage.idle);
+
+      // Replay tutorial dari Pengaturan -> tidak memicu initialBalance di akhir
+      notifier.replayTutorial(uid: 'new_u1', userName: 'Budi');
+      expect(container.read(onboardingProvider).stage, OnboardingStage.welcome);
+      expect(container.read(onboardingProvider).isReplay, isTrue);
+      await notifier.skipOnboarding();
+      expect(container.read(onboardingProvider).stage, OnboardingStage.idle);
+    });
+
+    testWidgets('Alur MainScreen akun baru: Welcome -> Tutorial Berpanah -> Saldo Awal bebas overflow di 320px Dark Mode', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const newUser = AppUser(
+        id: 'fresh_user_99',
+        name: 'Andi Pratama',
+        email: 'andi@smartfi.app',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream<AppUser?>.value(newUser)),
+            categoryRepositoryProvider.overrideWithValue(DummyCategoryRepository()),
+            transactionRepositoryProvider.overrideWithValue(DummyTransactionRepository()),
+            transactionsProvider.overrideWith(
+              (ref) => _StubTransactionsNotifier(const []),
+            ),
+            appUpdateProvider.overrideWith(
+              (ref) => _StubAppUpdateNotifier(const AppUpdateState()),
+            ),
+            appLockProvider.overrideWith(
+              (ref) => AppLockNotifier(AppLockService()),
+            ),
+          ],
+          child: MaterialApp(
+            theme: NeoTheme.darkTheme,
+            home: Builder(
+              builder: (ctx) => MediaQuery(
+                data: MediaQuery.of(ctx).copyWith(
+                  textScaler: const TextScaler.linear(1.2),
+                ),
+                child: const MainScreen(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Sambutan Selamat Datang muncul lebih dulu
+      expect(find.text('SELAMAT DATANG!'), findsOneWidget);
+      expect(find.textContaining('Andi Pratama'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 2. Ketuk MULAI TUTORIAL -> muncul Overlay Kotak Dialog + Panah langkah 1 / 7
+      await tester.tap(find.text('MULAI TUTORIAL'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('LANGKAH 1 / 7'), findsOneWidget);
+      expect(find.text('RINGKASAN KEUANGAN (BERANDA)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 3. Ketuk LANJUT -> langkah 2 / 7 (Wishlist Shortcut)
+      await tester.tap(find.text('LANJUT'));
+      await tester.pumpAndSettle();
+      expect(find.text('LANGKAH 2 / 7'), findsOneWidget);
+
+      // 4. Ketuk LEWATI -> otomatis lanjut ke pengisian Saldo Awal di akhir
+      await tester.tap(find.text('LEWATI'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('SALDO AWAL'), findsAtLeastNWidgets(1));
+      expect(find.text('MULAI DENGAN RP 0 (LEWATI)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('AppLockService mengunci sementara 30 detik setelah 5x percobaan PIN salah', () async {
+      SharedPreferences.setMockInitialValues({});
+      final lockService = AppLockService();
+      await lockService.savePin('246810');
+
+      for (int i = 0; i < 4; i++) {
+        expect(await lockService.verifyPin('000000'), isFalse);
+        expect(await lockService.getRemainingCooldownSeconds(), 0);
+      }
+
+      // Percobaan salah ke-5 -> memicu cooldown 30 detik & memblokir PIN benar sementara
+      expect(await lockService.verifyPin('000000'), isFalse);
+      expect(await lockService.getRemainingCooldownSeconds(), greaterThan(0));
+      expect(await lockService.verifyPin('246810'), isFalse);
+
+      await lockService.clearFailedAttempts();
+      expect(await lockService.getRemainingCooldownSeconds(), 0);
+      expect(await lockService.verifyPin('246810'), isTrue);
+    });
+
+    test('BugReportService memvalidasi input, mengirim HTTP relay, & menyimpan cadangan lokal', () async {
+      SharedPreferences.setMockInitialValues({});
+      Map<String, dynamic>? captured;
+      final relayClient = MockClient((req) async {
+        captured = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(jsonEncode({'success': true}), 200);
+      });
+
+      final service = BugReportService(
+        client: relayClient,
+        overrideWeb3FormsKey: 'dummy_web3forms_key',
+      );
+
+      // Deskripsi < 10 karakter ditolak
+      await expectLater(
+        service.submitReport(
+          const BugReportPayload(
+            category: 'bug',
+            title: 'Singkat',
+            description: 'Pendek',
+            reporterEmail: 'u@smartfi.app',
+            reporterName: 'Budi',
+            userId: 'u1',
+            appVersion: '1.3.0',
+            buildNumber: 4,
+            platform: 'Android',
+          ),
+        ),
+        throwsException,
+      );
+
+      final result = await service.submitReport(
+        const BugReportPayload(
+          category: 'bug',
+          title: 'Crash di halaman laporan',
+          description: 'Saat menekan tombol PDF aplikasi menutup sendiri.',
+          reporterEmail: 'u@smartfi.app',
+          reporterName: 'Budi',
+          userId: 'u1',
+          appVersion: '1.3.0',
+          buildNumber: 4,
+          platform: 'Android',
+        ),
+      );
+
+      expect(result.sentToEmailRelay, isTrue);
+      expect(captured?['to'], 'smartfisupport@gmail.com');
+      expect(captured?['access_key'], 'dummy_web3forms_key');
+      expect(captured?['subject'].toString(), contains('v1.3.0+4'));
+    });
+
+    testWidgets('BugReportCard bebas overflow di layar 320px Dark Mode', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream<AppUser?>.value(null)),
+            appUpdateProvider.overrideWith(
+              (ref) => _StubAppUpdateNotifier(const AppUpdateState()),
+            ),
+          ],
+          child: MaterialApp(
+            theme: NeoTheme.darkTheme,
+            home: Builder(
+              builder: (ctx) => MediaQuery(
+                data: MediaQuery.of(ctx).copyWith(
+                  textScaler: const TextScaler.linear(1.2),
+                ),
+                child: const Scaffold(
+                  body: SingleChildScrollView(
+                    padding: EdgeInsets.all(16),
+                    child: BugReportCard(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('LAPOR BUG & SARAN'), findsOneWidget);
+      expect(find.text('KIRIM LAPORAN'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

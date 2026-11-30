@@ -6,7 +6,11 @@ import 'core/router/app_router.dart';
 import 'core/services/home_widget_service.dart';
 import 'core/theme/neo_theme.dart';
 import 'features/auth/providers/auth_provider.dart';
+import 'features/goals/providers/saving_goals_provider.dart';
 import 'features/main/main_screen.dart';
+import 'features/recurring/providers/recurring_provider.dart';
+import 'features/security/providers/app_lock_provider.dart';
+import 'features/security/widgets/app_lock_overlay.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/transactions/providers/transaction_provider.dart';
 import 'features/update/providers/app_update_provider.dart';
@@ -19,12 +23,14 @@ class SmartFiApp extends ConsumerStatefulWidget {
   ConsumerState<SmartFiApp> createState() => _SmartFiAppState();
 }
 
-class _SmartFiAppState extends ConsumerState<SmartFiApp> {
+class _SmartFiAppState extends ConsumerState<SmartFiApp>
+    with WidgetsBindingObserver {
   bool _isUpdateDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     HomeWidgetService().initDeepLinkHandler((tabIndex) {
       if (!mounted) return;
       ref.read(mainTabIndexProvider.notifier).state = tabIndex;
@@ -32,6 +38,21 @@ class _SmartFiAppState extends ConsumerState<SmartFiApp> {
         ref.read(routerProvider).go('/dashboard');
       }
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      ref.read(appLockProvider.notifier).lockIfEnabled();
+    } else if (state == AppLifecycleState.resumed) {
+      ref.read(recurringProvider.notifier).processDueRules();
+    }
   }
 
   void _maybeShowUpdateDialog(AppUpdateState updateState) {
@@ -60,10 +81,13 @@ class _SmartFiAppState extends ConsumerState<SmartFiApp> {
     final settings = ref.watch(settingsProvider);
     final authAsync = ref.watch(authStateProvider);
     final txsAsync = ref.watch(transactionsProvider);
+    final lockState = ref.watch(appLockProvider);
+    ref.watch(recurringProvider);
+    ref.watch(savingGoalsProvider);
+    final isLoggedIn = authAsync.asData?.value != null;
 
     // Sinkronkan ringkasan terbaru ke Widget Beranda Android 4x2 secara otomatis
     if (!authAsync.isLoading) {
-      final isLoggedIn = authAsync.asData?.value != null;
       if (!isLoggedIn || txsAsync.hasValue) {
         final summary = HomeWidgetSummary.fromTransactions(
           transactions: txsAsync.asData?.value ?? const [],
@@ -95,6 +119,15 @@ class _SmartFiAppState extends ConsumerState<SmartFiApp> {
         Locale('en', 'US'),
       ],
       routerConfig: router,
+      builder: (context, child) {
+        final showLock = isLoggedIn && lockState.isLocked;
+        return Stack(
+          children: [
+            if (child != null) child,
+            if (showLock) const Positioned.fill(child: AppLockOverlay()),
+          ],
+        );
+      },
     );
   }
 }

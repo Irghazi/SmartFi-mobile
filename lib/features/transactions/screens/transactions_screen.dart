@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/theme/neo_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -14,6 +15,8 @@ import '../../../shared/widgets/neo_input.dart';
 import '../../../shared/widgets/neo_modal.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../categories/providers/category_provider.dart';
+import '../../onboarding/providers/onboarding_provider.dart';
+import '../../recurring/providers/recurring_provider.dart';
 import '../providers/transaction_provider.dart';
 import '../widgets/smart_input_box.dart';
 import '../widgets/transaction_form_dialog.dart';
@@ -259,6 +262,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
                 // 1. Smart Input Box
                 SmartInputBox(
+                  key: ref.read(tutorialKeysProvider).smartInputKey,
                   categories: categories,
                   onSaveTransaction: ({
                     required String type,
@@ -305,6 +309,80 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
                 // 2. Ringkasan Bulan Ini
                 TransactionMonthlySummary(transactions: allTransactions),
+                const SizedBox(height: 16),
+
+                // 2b. Akses Cepat Transaksi Rutin & Pengingat Tagihan (Point 5)
+                Builder(
+                  builder: (context) {
+                    final dueRules = ref.watch(dueRecurringProvider);
+                    final allRules = ref.watch(recurringProvider);
+                    return NeoCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: dueRules.isNotEmpty
+                                  ? NeoColors.yellowAccent
+                                  : NeoColors.primaryBlueLight,
+                              border: Border.all(color: NeoColors.black, width: 2),
+                              boxShadow: NeoColors.hardShadow(offset: 2),
+                            ),
+                            child: const Icon(
+                              Icons.event_repeat,
+                              size: 20,
+                              color: NeoColors.black,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'JADWAL RUTIN & TAGIHAN',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13,
+                                    color: NeoColors.text(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  dueRules.isNotEmpty
+                                      ? '${dueRules.length} tagihan jatuh tempo siap dicatat'
+                                      : '${allRules.length} jadwal tersimpan',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11,
+                                    color: dueRules.isNotEmpty
+                                        ? NeoColors.expenseText(context)
+                                        : NeoColors.mutedText(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          NeoButton(
+                            text: dueRules.isNotEmpty ? 'CATAT' : 'ATUR',
+                            isFullWidth: false,
+                            variant: dueRules.isNotEmpty
+                                ? NeoButtonVariant.warning
+                                : NeoButtonVariant.secondary,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            onPressed: () => context.push('/recurring'),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
                 const SizedBox(height: 16),
 
                 // 3. Riwayat Transaksi Container

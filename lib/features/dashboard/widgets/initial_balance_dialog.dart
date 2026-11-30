@@ -55,18 +55,38 @@ class _InitialBalanceDialogState extends ConsumerState<InitialBalanceDialog> {
     );
 
     setState(() {
-      if (_rawValue < 100000) {
-        _errorMessage = 'Minimal pengisian saldo awal adalah Rp 100.000';
+      if (_rawValue <= 0) {
+        _errorMessage = 'Masukkan saldo awal > Rp 0, atau pilih Mulai Rp 0';
       } else {
         _errorMessage = null;
       }
     });
   }
 
+  Future<void> _handleSkipZero() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final user = ref.read(authStateProvider).asData?.value;
+      final userId = user?.id;
+      if (userId != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('smartfi_onboarding_completed_$userId', true);
+      }
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   Future<void> _handleSubmit() async {
-    if (_rawValue < 100000) {
+    if (_rawValue <= 0) {
       setState(() {
-        _errorMessage = 'Masukkan saldo awal minimal Rp 100.000.';
+        _errorMessage = 'Masukkan saldo awal > Rp 0, atau tekan Mulai Rp 0.';
       });
       return;
     }
@@ -121,7 +141,7 @@ class _InitialBalanceDialogState extends ConsumerState<InitialBalanceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isValid = _rawValue >= 100000;
+    final isValid = _rawValue > 0;
     final borderCol = NeoColors.border(context);
     final textCol = NeoColors.text(context);
     final mutedCol = NeoColors.mutedText(context);
@@ -226,6 +246,12 @@ class _InitialBalanceDialogState extends ConsumerState<InitialBalanceDialog> {
                               : 'MULAI GUNAKAN SMARTFI',
                           variant: NeoButtonVariant.primary,
                           onPressed: isValid && !_isLoading ? _handleSubmit : null,
+                        ),
+                        const SizedBox(height: 10),
+                        NeoButton(
+                          text: 'MULAI DENGAN RP 0 (LEWATI)',
+                          variant: NeoButtonVariant.outline,
+                          onPressed: _isLoading ? null : _handleSkipZero,
                         ),
                       ],
                     ),

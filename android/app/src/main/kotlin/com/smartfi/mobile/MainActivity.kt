@@ -1,15 +1,22 @@
 package com.smartfi.mobile
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Log
 import androidx.core.content.FileProvider
 import io.flutter.FlutterInjector
@@ -29,10 +36,18 @@ class MainActivity : FlutterActivity() {
         private const val WIDGET_CHANNEL = "com.smartfi.mobile/home_widget"
         private const val SFX_CHANNEL = "com.smartfi.mobile/sfx"
         private const val HTTP_CHANNEL = "com.smartfi.mobile/http"
+        private const val VOICE_CHANNEL = "com.smartfi.mobile/voice"
+        private const val SECURITY_CHANNEL = "com.smartfi.mobile/security"
+
+        private const val REQ_VOICE_INPUT = 9101
+        private const val REQ_DEVICE_CREDENTIAL = 9102
     }
 
     private var widgetChannel: MethodChannel? = null
     private var pendingTabIndex: Int? = null
+
+    private var pendingVoiceResult: MethodChannel.Result? = null
+    private var pendingSecurityResult: MethodChannel.Result? = null
 
     private var soundPool: SoundPool? = null
     private var clickSoundId: Int = 0
@@ -122,6 +137,130 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Error initSoundPool: ${e.message}")
             soundPool = null
+        }
+    }
+
+    private fun canUseBiometricOrDeviceCredential(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bm = getSystemService(BiometricManager::class.java)
+                val status = bm?.canAuthenticate(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG
+                )
+                status == BiometricManager.BIOMETRIC_SUCCESS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
+                val bm = getSystemService(BiometricManager::class.java)
+                @Suppress("DEPRECATION")
+                bm?.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+            } else {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                km?.isDeviceSecure == true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun startBiometricAuth(title: String, subtitle: String, result: MethodChannel.Result) {
+        if (pendingSecurityResult != null) {
+            result.error("AUTH_IN_PROGRESS", "Autentikasi sedang berjalan.", null)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                pendingSecurityResult = result
+                val builder = BiometricPrompt.Builder(this)
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    builder.setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    builder.setDeviceCredentialAllowed(true)
+                }
+
+                val prompt = builder.build()
+                val cancellationSignal = CancellationSignal()
+                prompt.authenticate(
+                    cancellationSignal,
+                    mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult?) {
+                            mainHandler.post {
+                                pendingSecurityResult?.success(true)
+                                pendingSecurityResult = null
+                            }
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                            mainHandler.post {
+                                pendingSecurityResult?.success(false)
+                                pendingSecurityResult = null
+                            }
+                        }
+
+                        override fun onAuthenticationFailed() {
+                            // Biarkan pengguna mencoba sidik jari lagi sampai berhasil/batal
+                        }
+                    }
+                )
+                return
+            } catch (e: Exception) {
+                pendingSecurityResult = null
+                Log.w(TAG, "BiometricPrompt fallback ke KeyguardManager: ${e.message}")
+            }
+        }
+
+        try {
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            @Suppress("DEPRECATION")
+            val intent = km?.createConfirmDeviceCredentialIntent(title, subtitle)
+            if (intent != null) {
+                pendingSecurityResult = result
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_DEVICE_CREDENTIAL)
+            } else {
+                result.success(false)
+            }
+        } catch (e: Exception) {
+            pendingSecurityResult = null
+            result.error("BIOMETRIC_ERROR", e.message, null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == REQ_VOICE_INPUT) {
+            val callback = pendingVoiceResult
+            pendingVoiceResult = null
+            if (callback != null) {
+                if (resultCode == Activity.RESULT_OK && data != null) {
+                    val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    val spoken = matches?.firstOrNull()?.trim() ?: ""
+                    callback.success(spoken)
+                } else {
+                    callback.success("")
+                }
+            }
+            return
+        }
+
+        if (requestCode == REQ_DEVICE_CREDENTIAL) {
+            val callback = pendingSecurityResult
+            pendingSecurityResult = null
+            callback?.success(resultCode == Activity.RESULT_OK)
         }
     }
 
@@ -282,8 +421,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // Transport HTTPS native Android (menggunakan Happy Eyeballs & stack jaringan OS Android)
-        // agar permintaan AI selalu lancar di Wi-Fi maupun 4G/seluler tanpa kabel USB.
+        // Transport HTTPS native Android (Happy Eyeballs & stack jaringan OS Android)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HTTP_CHANNEL)
             .setMethodCallHandler { call, result ->
                 if (call.method != "postJson") {
@@ -347,6 +485,65 @@ class MainActivity : FlutterActivity() {
                     } finally {
                         conn?.disconnect()
                     }
+                }
+            }
+
+        // Input suara ke teks (Voice-to-Transaction) memakai RecognizerIntent bahasa Indonesia
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "startVoiceInput") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+
+                if (pendingVoiceResult != null) {
+                    result.error("VOICE_BUSY", "Perekaman suara sedang berjalan.", null)
+                    return@setMethodCallHandler
+                }
+
+                val prompt = call.argument<String>("prompt")
+                    ?: "Ucapkan transaksi, contoh: Makan siang 25 ribu"
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "id-ID")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+                }
+
+                try {
+                    val resolved = intent.resolveActivity(packageManager)
+                    if (resolved == null) {
+                        result.error(
+                            "VOICE_UNAVAILABLE",
+                            "Layanan pengenalan suara Google tidak tersedia di perangkat ini.",
+                            null
+                        )
+                        return@setMethodCallHandler
+                    }
+                    pendingVoiceResult = result
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQ_VOICE_INPUT)
+                } catch (e: Exception) {
+                    pendingVoiceResult = null
+                    result.error("VOICE_ERROR", e.message ?: "Gagal membuka input suara.", null)
+                }
+            }
+
+        // Biometrik & kunci kredensial perangkat
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SECURITY_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canUseBiometric" -> result.success(canUseBiometricOrDeviceCredential())
+                    "authenticateBiometric" -> {
+                        val title = call.argument<String>("title") ?: "Buka Kunci SmartFi"
+                        val subtitle = call.argument<String>("subtitle")
+                            ?: "Gunakan sidik jari atau kunci perangkat Anda"
+                        startBiometricAuth(title, subtitle, result)
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }

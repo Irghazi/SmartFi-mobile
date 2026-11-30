@@ -8,9 +8,10 @@ class DummyAuthRepository implements AuthRepository {
   static const String _userStorageKey = 'smartfi_auth_user';
   final StreamController<AppUser?> _authStateController = StreamController<AppUser?>.broadcast();
   AppUser? _currentUser;
+  late final Future<void> _initFuture;
 
   DummyAuthRepository() {
-    _init();
+    _initFuture = _init();
   }
 
   Future<void> _init() async {
@@ -42,6 +43,7 @@ class DummyAuthRepository implements AuthRepository {
 
   @override
   Future<AppUser?> getCurrentUser() async {
+    await _initFuture;
     if (_currentUser != null) return _currentUser;
     final prefs = await SharedPreferences.getInstance();
     final userJsonStr = prefs.getString(_userStorageKey);

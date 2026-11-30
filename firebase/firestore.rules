@@ -9,6 +9,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Laporan bug & saran pengguna: hanya dapat dibuat oleh pemilik sesi login,
+    // tidak dapat dibaca atau diubah kembali oleh pengguna lain.
+    match /bug_reports/{reportId} {
+      allow create: if request.auth != null
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.title is string
+          && request.resource.data.description is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.description.size() >= 10;
+      allow read, update, delete: if false;
+    }
+
     // Setiap dokumen pengguna hanya dapat diakses oleh pemilik akun
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;

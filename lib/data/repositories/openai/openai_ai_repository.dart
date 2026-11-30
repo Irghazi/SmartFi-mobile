@@ -111,8 +111,11 @@ class OpenAiAiRepository implements AiRepository {
       throw const SocketException('API Key belum diisi pada env.json.');
     }
 
-    // Batasi histori 8 pesan terakhir agar token & waktu respon tetap efisien
-    final recentHistory = history.length > 8 ? history.sublist(history.length - 8) : history;
+    // Batasi histori 6 pesan terakhir non-kosong agar token & waktu respon tetap efisien
+    final nonEmptyHistory = history.where((m) => !m.isError && m.content.trim().isNotEmpty).toList();
+    final recentHistory = nonEmptyHistory.length > 6
+        ? nonEmptyHistory.sublist(nonEmptyHistory.length - 6)
+        : nonEmptyHistory;
 
     // Hindari duplikasi jika pesan pengguna terakhir sudah ada di history
     final historyList = List<ChatMessage>.from(recentHistory);
@@ -137,25 +140,43 @@ class OpenAiAiRepository implements AiRepository {
     ];
 
     try {
-      final res = await _postJson(
-        payload: {
-          'model': AiConfig.model,
-          'messages': messages,
-          'temperature': 0.3,
-          'max_tokens': 800,
-        },
+      final payload = <String, dynamic>{
+        'model': AiConfig.model,
+        'messages': messages,
+        'temperature': 0.3,
+        'max_tokens': 2200,
+        'reasoning_effort': 'low',
+      };
+
+      var res = await _postJson(
+        payload: payload,
         timeout: const Duration(seconds: 30),
       );
+
+      // Jika provider menolak field `reasoning_effort` (400), ulangi tanpa field tersebut
+      if (res.statusCode == 400) {
+        payload.remove('reasoning_effort');
+        res = await _postJson(
+          payload: payload,
+          timeout: const Duration(seconds: 30),
+        );
+      }
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         final choices = data['choices'] as List<dynamic>?;
         if (choices != null && choices.isNotEmpty) {
-          final content = choices[0]['message']['content'] as String? ?? '';
-          // Lapisan 3: Post-filter output (cegah kebocoran kode + hapus emoji)
-          return AiTopicGuard.sanitizeAndGuardOutput(content);
+          final msgObj = choices[0]['message'] as Map<String, dynamic>?;
+          final content = (msgObj?['content'] as String?) ?? '';
+          final cleaned = AiTopicGuard.sanitizeAndGuardOutput(content);
+          if (cleaned.trim().isEmpty) {
+            throw const HttpException(
+              'AI mengembalikan jawaban kosong (batas token tercapai). Silakan ketuk Coba Lagi.',
+            );
+          }
+          return cleaned;
         }
-        return 'Maaf, AI tidak memberikan jawaban. Silakan coba kembali.';
+        throw const HttpException('AI tidak memberikan pilihan jawaban. Silakan coba kembali.');
       } else if (res.statusCode == 401) {
         throw const HttpException('Kunci API tidak valid atau belum diatur (Error 401). Silakan periksa konfigurasi env.json.');
       } else if (res.statusCode == 429) {
