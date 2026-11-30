@@ -21,8 +21,20 @@ class OpenAiAiRepository implements AiRepository {
   static const MethodChannel _httpChannel = MethodChannel('com.smartfi.mobile/http');
 
   final http.Client? _customClient;
+  final List<String>? _overrideApiKeys;
 
-  OpenAiAiRepository({http.Client? client}) : _customClient = client;
+  OpenAiAiRepository({
+    http.Client? client,
+    List<String>? apiKeys,
+  })  : _customClient = client,
+        _overrideApiKeys = apiKeys;
+
+  List<String> get _effectiveApiKeys {
+    if (_overrideApiKeys != null) {
+      return _overrideApiKeys.map((k) => k.trim()).where((k) => k.isNotEmpty).toList();
+    }
+    return AiConfig.allApiKeys;
+  }
 
   String get _endpoint {
     String base = AiConfig.baseUrl.trim();
@@ -32,10 +44,10 @@ class OpenAiAiRepository implements AiRepository {
     return '$base/chat/completions';
   }
 
-  Map<String, String> get _headers {
+  Map<String, String> _headersForKey(String key) {
     return {
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer ${AiConfig.apiKey.trim()}',
+      'Authorization': 'Bearer $key',
       'Connection': 'close',
     };
   }
@@ -46,6 +58,7 @@ class OpenAiAiRepository implements AiRepository {
   Future<_RawHttpResult> _postJson({
     required Map<String, dynamic> payload,
     required Duration timeout,
+    required String key,
   }) async {
     final encodedBody = jsonEncode(payload);
 
@@ -56,7 +69,7 @@ class OpenAiAiRepository implements AiRepository {
               'url': _endpoint,
               'body': encodedBody,
               'headers': {
-                'Authorization': 'Bearer ${AiConfig.apiKey.trim()}',
+                'Authorization': 'Bearer $key',
                 'User-Agent': 'SmartFi-Mobile/1.0',
               },
               'timeoutMs': timeout.inMilliseconds,
@@ -83,7 +96,7 @@ class OpenAiAiRepository implements AiRepository {
       final response = await client
           .post(
             Uri.parse(_endpoint),
-            headers: _headers,
+            headers: _headersForKey(key),
             body: encodedBody,
           )
           .timeout(timeout);
@@ -93,6 +106,59 @@ class OpenAiAiRepository implements AiRepository {
         client.close();
       }
     }
+  }
+
+  bool _shouldFailoverToNextKey(int statusCode) {
+    return statusCode == 401 ||
+        statusCode == 402 ||
+        statusCode == 403 ||
+        statusCode == 429;
+  }
+
+  /// Menjalankan POST ke endpoint AI dengan failover otomatis ke backup API key
+  /// jika key utama terkena limit/kuota/tidak valid (401/402/403/429).
+  Future<_RawHttpResult> _postWithKeyFailover({
+    required Map<String, dynamic> payload,
+    required Duration timeout,
+    String? optionalUnsupportedField,
+  }) async {
+    final keys = _effectiveApiKeys;
+    if (keys.isEmpty) {
+      throw const SocketException('API Key belum diisi pada env.json.');
+    }
+
+    _RawHttpResult? lastResult;
+    for (int i = 0; i < keys.length; i++) {
+      final currentPayload = Map<String, dynamic>.from(payload);
+      var res = await _postJson(
+        payload: currentPayload,
+        timeout: timeout,
+        key: keys[i],
+      );
+
+      if (res.statusCode == 400 &&
+          optionalUnsupportedField != null &&
+          currentPayload.containsKey(optionalUnsupportedField)) {
+        currentPayload.remove(optionalUnsupportedField);
+        res = await _postJson(
+          payload: currentPayload,
+          timeout: timeout,
+          key: keys[i],
+        );
+      }
+
+      lastResult = res;
+      if (res.statusCode == 200) {
+        return res;
+      }
+
+      if (_shouldFailoverToNextKey(res.statusCode) && i + 1 < keys.length) {
+        continue;
+      }
+      return res;
+    }
+
+    return lastResult!;
   }
 
   @override
@@ -107,7 +173,7 @@ class OpenAiAiRepository implements AiRepository {
       return refusal;
     }
 
-    if (!AiConfig.hasApiKey) {
+    if (_effectiveApiKeys.isEmpty) {
       throw const SocketException('API Key belum diisi pada env.json.');
     }
 
@@ -148,19 +214,11 @@ class OpenAiAiRepository implements AiRepository {
         'reasoning_effort': 'low',
       };
 
-      var res = await _postJson(
+      final res = await _postWithKeyFailover(
         payload: payload,
         timeout: const Duration(seconds: 30),
+        optionalUnsupportedField: 'reasoning_effort',
       );
-
-      // Jika provider menolak field `reasoning_effort` (400), ulangi tanpa field tersebut
-      if (res.statusCode == 400) {
-        payload.remove('reasoning_effort');
-        res = await _postJson(
-          payload: payload,
-          timeout: const Duration(seconds: 30),
-        );
-      }
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -199,7 +257,7 @@ class OpenAiAiRepository implements AiRepository {
     required String prompt,
     required List<String> categories,
   }) async {
-    if (!AiConfig.hasApiKey) {
+    if (_effectiveApiKeys.isEmpty) {
       throw const SocketException('API Key belum diisi pada env.json.');
     }
 
@@ -222,19 +280,11 @@ class OpenAiAiRepository implements AiRepository {
         'response_format': {'type': 'json_object'},
       };
 
-      var res = await _postJson(
+      final res = await _postWithKeyFailover(
         payload: bodyPayload,
         timeout: const Duration(seconds: 12),
+        optionalUnsupportedField: 'response_format',
       );
-
-      // Jika server mengembalikan 400 (beberapa provider tidak mendukung response_format), coba ulang tanpa response_format
-      if (res.statusCode == 400) {
-        bodyPayload.remove('response_format');
-        res = await _postJson(
-          payload: bodyPayload,
-          timeout: const Duration(seconds: 12),
-        );
-      }
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;

@@ -1815,6 +1815,53 @@ void main() {
       expect(find.text('KIRIM LAPORAN'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    test('OpenAiAiRepository otomatis failover ke backup API key saat key utama terkena 429/401', () async {
+      final usedKeys = <String>[];
+      final failoverClient = MockClient((request) async {
+        final auth = request.headers['Authorization'] ?? '';
+        usedKeys.add(auth);
+        if (auth == 'Bearer key_primary') {
+          return http.Response('{"error":{"message":"rate limit"}}', 429);
+        }
+        if (auth == 'Bearer key_backup_1') {
+          return http.Response('{"error":{"message":"invalid key"}}', 401);
+        }
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {'role': 'assistant', 'content': 'Saldo aman terkendali!'},
+              }
+            ]
+          }),
+          200,
+        );
+      });
+
+      final parsedKeys = AiConfig.parseApiKeys(
+        'key_primary',
+        'key_backup_1, key_backup_2, key_primary',
+      );
+      expect(parsedKeys, ['key_primary', 'key_backup_1', 'key_backup_2']);
+
+      final repo = OpenAiAiRepository(
+        client: failoverClient,
+        apiKeys: parsedKeys,
+      );
+      final reply = await repo.askMentor(
+        message: 'Bagaimana kondisi saldo saya bulan ini?',
+        history: const [],
+        financialContextJson: '{"saldo_terkini": 500000}',
+      );
+
+      expect(reply, contains('Saldo aman terkendali!'));
+      expect(usedKeys, [
+        'Bearer key_primary',
+        'Bearer key_backup_1',
+        'Bearer key_backup_2',
+      ]);
+    });
   });
 }
 
