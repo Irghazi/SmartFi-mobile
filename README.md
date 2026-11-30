@@ -1,152 +1,119 @@
 # SmartFi Mobile (Android)
-> **Catat Keuangan + Mentor AI Pribadi**  
-> *"Cukup tulis seperti ngobrol, AI yang urus sisanya."*
 
-Aplikasi Android native berbasis **Flutter** yang mengimplementasikan antarmuka khas **Neobrutalism** (kontras tinggi, border tegas 2–4px, hard solid shadow, blueprint grid background, dan respon mekanik tombol).
+> **Catat Keuangan Cerdas + Wishlist Saving + Mentor AI Pribadi**  
+> *"Cukup ucapkan atau ketik seperti ngobrol, SmartFi bantu catat, pantau, dan analisis keuanganmu."*
+
+**Versi Saat Ini:** `v1.3.0` (`Build 4`)  
+**Unduh APK Rilis:** [GitHub Releases — Irghazi/SmartFi-mobile](https://github.com/Irghazi/SmartFi-mobile/releases)
+
+SmartFi Mobile adalah aplikasi keuangan pribadi Android berbasis **Flutter** dengan gaya antarmuka khas **Neobrutalism** (kontras tinggi, border tegas, hard solid shadow, blueprint grid background, efek audio klik mekanik `SoundPool`, serta dukungan penuh **Mode Terang & Mode Gelap** hingga layar sempit `320px`).
 
 ---
 
-## 🚀 Cara Menjalankan Aplikasi
+## ✨ Fitur Utama (`v1.3.0`)
 
-Aplikasi ini menggunakan konfigurasi lingkungan aman via `env.json` (OpenAI-compatible BangunWeb) untuk fitur kecerdasan AI.
+### 1. Autentikasi & Onboarding Akun Baru
+- **Masuk & Daftar**: Mendukung Email/Kata Sandi serta **Google Sign-In** (dengan fallback Firebase OAuth Web Provider agar tetap berjalan lintas perangkat).
+- **Persistensi Sesi Aman**: Sesi pengguna dipulihkan instan lewat cache lokal + Firebase Auth meskipun aplikasi ditutup dari latar belakang (*recents*).
+- **Alur Pengguna Baru (1x)**: Sambutan **Welcome Greeting** → **Tutorial Interaktif Berpanah** (*spotlight coach mark* 7 langkah lintas tab) → **Pengaturan Saldo Awal** yang fleksibel (`> Rp 0` atau mulai dari `Rp 0`), serta tombol **Panduan App** di Pengaturan untuk memutar ulang tutorial kapan saja.
+
+### 2. Beranda (`Dashboard`) & Deteksi Anomali
+- **Ringkasan Real-Time**: Kartu Saldo Aktif, Total Pemasukan, Total Pengeluaran, serta **Widget 2x2** (*Saldo vs Target Bulanan, Arus Kas Bulan Ini, Aktivitas*).
+- **Visualisasi Grafik**: Grafik batang pengeluaran 7 hari terakhir dan diagram pie distribusi kategori (`fl_chart`), plus daftar 5 transaksi terbaru.
+- **Detektor Anomali Pengeluaran Harian**: Mendeteksi lonjakan pengeluaran dibanding rata-rata historis, batas harian kustom, maupun rasio terhadap pemasukan—tampil lewat banner peringatan, ikon lonceng, dan notifikasi lokal.
+
+### 3. Pencatatan Transaksi, Smart Input AI & Input Suara
+- **Smart Input AI**: Ketik kalimat alami (mis. *"Makan siang di warteg habis 25 ribu"*), AI otomatis mengekstrak tipe, nominal, kategori, dan tanggal ke pratinjau sebelum disimpan (dilengkapi fallback parser lokal jika offline).
+- **Input Suara (`Voice-to-Transaction`)**: Tombol mikrofon berbahasa Indonesia (`id-ID`) lewat native Android `RecognizerIntent` yang langsung mengisi teks dan memprosesnya.
+- **Validasi Saldo & Kategori Kustom**: Mencegah pengeluaran melebihi saldo aktif, filter riwayat bulanan/pencarian, dan kelola kategori kustom (20 ikon & 15 warna).
+
+### 4. Wishlist Saving (Folder, Sub-Folder, & Item)
+- **Struktur Proyek Bertingkat**: Buat folder target (mis. *Modifikasi Motor*), tambah sub-folder (mis. *Kaki-kaki*, *Mesin*), dan masukkan item beserta **Harga Satuan**, **Qty**, serta catatan opsional.
+- **Kalkulasi Otomatis**: Total target proyek otomatis dihitung dari jumlah `(Harga × Qty)` seluruh item (tetap mendukung nominal target manual jika folder belum memiliki item).
+- **Lacak Pembelian & Setor Dana**: Lencana **`SIAP DIBELI`** otomatis muncul saat dana folder mencukupi harga item, fitur tandai item **Sudah Dibeli** (memotong dana tabungan folder tanpa memotong ulang saldo dompet), estimasi setoran bulanan, serta pintasan cepat langsung di **AppBar atas** dan **Beranda**.
+
+### 5. Transaksi Rutin & Pengingat Tagihan Otomatis
+- Jadwalkan pemasukan atau pengeluaran rutin secara **mingguan** maupun **bulanan** (`/recurring`).
+- Mendukung mode **Auto-Catat** saat jatuh tempo atau konfirmasi **1-ketuk** dari layar Jadwal Rutin, banner Beranda, maupun Lonceng Notifikasi (dengan antiduplikasi per periode).
+
+### 6. Mentor Keuangan AI (Multi-Key Failover)
+- Chat interaktif berbasis konteks keuangan pengguna saat ini (saldo, arus kas bulan berjalan, kategori terbesar, dan transaksi terbaru).
+- Menggunakan transport HTTP native Android (`HttpURLConnection`) dengan batas token lapang, guardrails topik keuangan (`AiTopicGuard`), serta **failover otomatis antar beberapa API key cadangan** bila key utama terkena limit/error (`401/402/403/429`).
+
+### 7. Laporan Keuangan & Ekspor PDF / CSV
+- Saring transaksi berdasarkan rentang tanggal dan jenis (`Semua`, `Pemasukan`, `Pengeluaran`).
+- Ekspor & bagikan laporan langsung dalam format **PDF** (`pdf`, `printing`) dan **CSV** (`share_plus`).
+
+### 8. Pengaturan Grid, Keamanan PIN/Biometrik, Bug Report & Auto-Update
+- **Tampilan Grid 2 Kolom + Modal Blur**: Setiap menu pengaturan tampil sebagai kartu ringkas kiri-kanan; saat diketuk membuka jendela detail di tengah layar dengan latar belakang gelap & blur (`BackdropFilter`).
+- **Kunci Keamanan Aplikasi**: PIN **6 angka** tersalt (`AppLockService`) dengan perlindungan **cooldown 30 detik** setelah 5x percobaan salah, serta autentikasi **Sidik Jari / Biometrik Android** (`BiometricPrompt` + fallback kunci perangkat).
+- **Lapor Bug & Saran (Hybrid)**: Kirim laporan masalah atau masukan langsung dari dalam aplikasi; otomatis diarsipkan ke Cloud Firestore (`bug_reports`) dan diteruskan ke email support (`smartfisupport@gmail.com`) via Web3Forms HTTP relay.
+- **Auto-Update OTA (Firestore + GitHub Releases)**: Cek versi terbaru otomatis & manual lewat `app_config/android`, unduh APK dengan progress bar, dan luncurkan installer Android.
+- **Widget Beranda Android 4×2**: Menampilkan saldo, progres target bulanan, arus kas, ikon logo SmartFi, toggle sensor saldo privasi, dan deep-link ke tab *Transaksi* atau *Mentor AI*.
+
+---
+
+## 🚀 Cara Menjalankan & Build Aplikasi
 
 ### 1. Prasyarat
-- Flutter SDK (3.24+ / Dart 3.13+)
-- Android SDK & Perangkat Android / Emulator yang terhubung
+- Flutter SDK (`3.24+` / Dart `3.13+`)
+- Android SDK & perangkat Android / emulator
 
-### 2. Konfigurasi Lingkungan (`env.json`)
-Pastikan file `env.json` telah berada di direktori root `smartfi-mobile` (berisi variabel lingkungan aman tanpa hardcode di repositori):
+### 2. Konfigurasi `env.json`
+Buat file `env.json` di root proyek (mengacu pada `env.example.json`, tidak di-commit ke Git):
 ```json
 {
   "AI_BASE_URL": "https://router.bangunweb.com/v1",
   "AI_MODEL": "deepseek-v4.1-flash",
-  "AI_API_KEY": "YOUR_API_KEY"
+  "AI_API_KEY": "YOUR_PRIMARY_AI_API_KEY",
+  "AI_BACKUP_API_KEYS": "OPTIONAL_BACKUP_KEY_1,OPTIONAL_BACKUP_KEY_2",
+  "SUPPORT_EMAIL": "smartfisupport@gmail.com",
+  "WEB3FORMS_ACCESS_KEY": "OPTIONAL_WEB3FORMS_ACCESS_KEY"
 }
 ```
-> Template cadangan tersedia di berkas `env.example.json`.
 
-### 3. Perintah Menjalankan Aplikasi
-Jalankan perintah berikut di terminal:
+### 3. Jalankan, Uji, & Build Release
 ```bash
+# Jalankan pengujian unit & widget
+flutter test --dart-define-from-file=env.json
+
+# Jalankan aplikasi di perangkat / emulator
 flutter run --dart-define-from-file=env.json
+
+# Build APK release
+flutter build apk --release --dart-define-from-file=env.json
 ```
-Aplikasi berjalan dengan backend **Firebase (Auth + Cloud Firestore dengan Offline Persistence)** secara otomatis apabila `android/app/google-services.json` dan `lib/firebase_options.dart` tersedia, serta otomatis fallback ke **Mode Offline (Dummy Repository)** apabila Firebase belum terkonfigurasi. Untuk Mentor AI & Smart Input AI, aplikasi menggunakan **Real API** ketika `AI_API_KEY` diisi (dengan fallback parser lokal jika offline).
 
 ---
 
-## 🧠 Fitur & Arsitektur Utama
+## 🔒 Konfigurasi Firebase & Auto-Update
 
-1. **Dashboard & Visualisasi Finansial**:
-   - 3 Kartu Ringkasan (Saldo Terkini, Pemasukan, Pengeluaran).
-   - Widget 2x2 Circular Progress (Saldo vs Target Tabungan, Pemasukan, Pengeluaran, Kategori Terbesar).
-   - Grafik Batang Tren 7 Hari Terakhir & Diagram Lingkaran Distribusi Kategori (`fl_chart`).
-   - Riwayat 5 Transaksi Terkini berstatus Selesai.
-   - Modal Saldo Awal (Onboarding) minimal Rp 100.000 jika data baru.
-2. **Transaksi & Smart Input AI**:
-   - Natural Language Parser (NLP regex Indonesia: "Makan siang 25 ribu", "Gaji 5 juta", "Kopi 20k").
-   - Pratinjau interaktif hasil ekstraksi sebelum disimpan.
-   - Tambah manual, ubah, dan hapus dengan modal konfirmasi.
-   - Filter rentang tanggal dan pencarian instan.
-3. **Mentor AI (Penasihat Finansial Pribadi)**:
-   - Integrasi API OpenAI-compatible via BangunWeb (`deepseek-v4.1-flash`).
-   - System prompt keuangan ketat (tanpa emoji, kasual aku/kamu, titik Rupiah, bold angka/nama).
-   - Konteks keuangan dinamis real-time (saldo, total arus kas, pos pengeluaran terbesar, 15 transaksi terakhir).
-   - Tombol pintas pertanyaan: *Analisis Otomatis*, *Pengeluaran Terbesar*, *Saran Hemat*.
-   - Dukungan Markdown render, tombol *Muat Ulang Respon (Regenerate)*, tombol Refresh, pembersih riwayat obrolan, dan efek audio obrolan.
-4. **Kategori Finansial**:
-   - Kategori bawaan: Makanan, Transportasi, Hiburan, Gaji.
-   - Tambah/edit kategori kustom dengan pilihan 20 ikon Neobrutalism dan 15 warna palet.
-5. **Laporan & Ekspor Dokumen**:
-   - Filter tanggal mulai, akhir, dan jenis transaksi.
-   - Pratinjau tabel rincian transaksi lengkap dengan baris TOTAL & SALDO BERSIH.
-   - **Ekspor Dokumen PDF**: Menggunakan generator PDF Neobrutalism resmi via paket `pdf` dan `printing`.
-   - **Ekspor Spreadsheet CSV / Excel**: Disimpan ke cache perangkat dan dapat dibagikan langsung ke aplikasi lain via `share_plus`.
-6. **Pengaturan & Preferensi**:
-   - Ubah profil nama pengguna.
-   - Target tabungan bulanan (langsung sinkron ke Widget 2x2 Dashboard).
-   - Pilihan tema tampilan Terang vs Gelap.
-   - Pengingat harian pencatatan jam harian.
-   - Kontrol suara (Mute klik & Mute AI).
-   - Koreksi saldo riil otomatis (*Penyesuaian Saldo*).
-   - Zona Bahaya: Hapus riwayat transaksi per rentang waktu (Bulan Ini, Tahun Ini, Semua Waktu).
-7. **Widget Beranda Android 4×2 (Neobrutalism)**:
-   - Menampilkan Saldo Terkini, Progress Bar Target Tabungan, Pemasukan & Pengeluaran Bulan Ini secara otomatis tersinkron.
-   - Tombol 1-ketukan untuk **Sensor Saldo (Privasi)**, **`+ CATAT`** (langsung ke tab Transaksi Smart Input AI), dan **`AI`** (langsung ke Mentor AI), adaptif tema Terang/Gelap.
-8. **Auto-Update Dalam Aplikasi (Cloud Firestore)**:
-   - Deteksi versi baru *real-time* dari dokumen `app_config/android`, unduh APK langsung dengan progress bar, dan pemicu installer Android.
+SmartFi memakai **Firebase Authentication** (`Email/Password` & `Google`) dan **Cloud Firestore** (dengan offline persistence aktif), serta otomatis fallback ke **Mode Offline (Dummy)** apabila Firebase belum terkonfigurasi.
+
+- **Package ID Android**: `smartfi.app.mobile` (Kotlin package: `com.smartfi.mobile`)
+- **Aturan Keamanan**: Terletak di [`firebase/firestore.rules`](firebase/firestore.rules) (mengatur isolasi `users/{uid}`, `categories`, `transactions`, write-only `bug_reports`, dan read-only `app_config/{docId}`).
+- **Metadata Auto-Update Firestore (`app_config/android`)**:
+  ```json
+  {
+    "latestVersion": "1.3.0",
+    "latestBuildNumber": 4,
+    "minSupportedBuildNumber": 1,
+    "forceUpdate": false,
+    "releaseNotes": "Logo baru SmartFi, Wishlist Folder & Item, Tutorial Onboarding, PIN & Biometrik, Input Suara, Jadwal Rutin, dan Lapor Bug.",
+    "downloadUrl": "https://github.com/Irghazi/SmartFi-mobile/releases/download/v1.3.0/smartfi.apk"
+  }
+  ```
 
 ---
 
-## 🔒 Konfigurasi Firebase (Aktif)
-
-Aplikasi sudah terintegrasi penuh dengan **Firebase Authentication** (Email/Password & Google Sign-In) serta **Cloud Firestore** (dengan *offline persistence*) di `lib/data/repositories/firebase/`, dengan aturan keamanan di `firebase/firestore.rules`. Jika Anda ingin memindahkan ke proyek Firebase baru, ikuti langkah berikut:
-
-### Langkah 1: Buat Proyek di Firebase Console
-1. Buka [Firebase Console](https://console.firebase.google.com/) dan buat proyek baru (Paket **Spark** / Gratis).
-2. Daftarkan aplikasi Android dengan:
-   - **Application ID / Package name**: `smartfi.app.mobile` (namespace Kotlin: `com.smartfi.mobile`)
-   - **SHA-1 Fingerprint**: Dapatkan melalui perintah terminal `cd android && ./gradlew signingReport` (wajib untuk Google Sign-In).
-
-### Langkah 2: Aktifkan Layanan Firebase
-1. **Authentication**: Aktifkan penyedia *Email/Password* dan *Google*.
-2. **Cloud Firestore**:
-   - Buat database di lokasi terdekat (misal `asia-southeast2` Jakarta).
-   - Deploy aturan keamanan dan index yang tersedia pada folder `firebase/`:
-     ```bash
-     firebase deploy --only firestore:rules,firestore:indexes
-     ```
-
-### Langkah 3: Konfigurasi FlutterFire
-1. Pasang FlutterFire CLI di sistem Anda jika belum ada:
-   ```bash
-   dart pub global activate flutterfire_cli
-   ```
-2. Jalankan perintah konfigurasi otomatis di folder proyek:
-   ```bash
-   flutterfire configure
-   ```
-   Perintah ini akan menghasilkan `android/app/google-services.json` dan `lib/firebase_options.dart` (keduanya diabaikan dari Git lewat `.gitignore`).
-
----
-
-## 🔄 Panduan Rilis & Auto-Update Aplikasi via Firebase
-
-SmartFi Mobile dilengkapi fitur **In-App Auto-Update** yang terhubung secara *real-time* ke Cloud Firestore (dokumen `app_config/android`). Saat Anda merilis versi baru, aplikasi akan otomatis mendeteksi pembaruan, menampilkan catatan rilis, mengunduh APK langsung di dalam aplikasi dengan progress bar, dan membuka installer Android.
-
-### Langkah Merilis Versi Baru
-1. Naikkan versi pada `pubspec.yaml`, contoh dari `version: 1.0.0+1` menjadi `version: 1.1.0+2` (`1.1.0` = `latestVersion`, `2` = `latestBuildNumber`).
-2. Build APK release bertanda tangan yang sama (`android/key.properties`):
-   ```bash
-   flutter build apk --release --dart-define-from-file=env.json
-   ```
-3. Unggah file `build/app/outputs/flutter-apk/app-release.apk` ke hosting direct-link (misal **GitHub Releases**, **Firebase Storage**, atau server pribadi Anda) dan salin direct URL `.apk`.
-4. Pastikan aturan keamanan terbaru (`app_config/{docId}`) sudah di-deploy ke Firestore:
-   ```bash
-   firebase deploy --only firestore:rules
-   ```
-5. Di **Firebase Console → Cloud Firestore**, buat/perbarui dokumen `app_config/android` dengan field:
-   ```json
-   {
-     "latestVersion": "1.1.0",
-     "latestBuildNumber": 2,
-     "minSupportedBuildNumber": 1,
-     "forceUpdate": false,
-     "releaseNotes": "- Perbaikan performa & tampilan\n- Fitur baru SmartFi",
-     "downloadUrl": "https://github.com/ORG/REPO/releases/download/v1.1.0/app-release.apk"
-   }
-   ```
-   - Set `forceUpdate: true` atau naikkan `minSupportedBuildNumber` untuk mewajibkan pengguna lama memperbarui sebelum melanjutkan.
-   - Pengguna juga dapat memeriksa pembaruan secara manual lewat menu **Pengaturan → Pembaruan Aplikasi**.
-
----
-
-## 📁 Struktur Direktori
+## 📁 Struktur Proyek
 
 ```text
-smartfi-mobile/
+SmartFi-mobile/
+├── android/                            # Native Android (MainActivity, Widget 4x2, Adaptive Icons)
 ├── assets/
-│   ├── images/logo.png
-│   └── sounds/click.mp3, chat.mp3
+│   ├── images/                         # logo.png, logo.svg
+│   └── sounds/                         # click.mp3, chat.mp3
 ├── docs/
 │   └── PARITY_MATRIX.md
 ├── firebase/
@@ -154,32 +121,31 @@ smartfi-mobile/
 │   └── firestore.indexes.json
 ├── lib/
 │   ├── core/
-│   │   ├── config/ (ai_config.dart, ai_prompts.dart)
-│   │   ├── router/ (app_router.dart)
-│   │   ├── services/ (audio_service.dart, notification_service.dart)
-│   │   ├── theme/ (neo_colors.dart, neo_theme.dart)
-│   │   └── utils/ (currency_formatter.dart, date_formatter.dart, validators.dart)
+│   │   ├── config/                     # ai_config.dart, ai_prompts.dart, support_config.dart
+│   │   ├── router/                     # app_router.dart
+│   │   ├── services/                   # app_lock, app_update, audio, bug_report, home_widget, notification, anomaly, voice, topic_guard
+│   │   ├── theme/                      # neo_colors.dart, neo_theme.dart
+│   │   └── utils/                      # currency_formatter.dart, date_formatter.dart, validators.dart
 │   ├── data/
-│   │   ├── models/ (user_model.dart, category_model.dart, transaction_model.dart)
-│   │   ├── repositories/
-│   │   │   ├── dummy/ (dummy_auth, dummy_transaction, dummy_category, dummy_ai)
-│   │   │   ├── firebase/ (firebase_auth, firebase_transaction, firebase_category)
-│   │   │   └── openai/ (openai_ai_repository.dart)
-│   │   └── services/ (pdf_export_service.dart, csv_export_service.dart)
+│   │   ├── models/                     # user, category, transaction, recurring_transaction, saving_goal, app_update
+│   │   ├── repositories/               # dummy/, firebase/, openai/
+│   │   └── services/                   # pdf_export_service.dart, csv_export_service.dart
 │   ├── features/
-│   │   ├── main/
-│   │   ├── auth/
-│   │   ├── dashboard/
-│   │   ├── transactions/
-│   │   ├── categories/
 │   │   ├── ai_advisor/
+│   │   ├── auth/
+│   │   ├── categories/
+│   │   ├── dashboard/
+│   │   ├── goals/                      # Wishlist Saving (Folder, Sub-Folder, Item Explorer)
+│   │   ├── main/
+│   │   ├── onboarding/                 # Welcome Greeting & Tutorial Coach Mark Berpanah
+│   │   ├── recurring/                  # Transaksi Rutin & Pengingat Tagihan
 │   │   ├── reports/
-│   │   └── settings/
-│   ├── shared/
-│   │   └── widgets/ (neo_app_bar, neo_button, neo_card, neo_input, neo_modal, neo_badge, blueprint_background)
-│   ├── app.dart
-│   ├── firebase_options.dart
-│   └── main.dart
+│   │   ├── security/                   # App Lock PIN 6-Digit & Biometrik
+│   │   ├── settings/                   # Grid Pengaturan 2 Kolom & Lapor Bug
+│   │   ├── transactions/
+│   │   └── update/
+│   └── shared/widgets/                 # Komponen UI Neobrutalism
+├── test/widget_test.dart
 ├── env.example.json
 └── pubspec.yaml
 ```
